@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Baylox\WorkflowHistoryBundle\Tests\App;
+
+use Baylox\WorkflowHistoryBundle\BayloxWorkflowHistoryBundle;
+use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
+use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpKernel\Kernel;
+
+final class TestKernel extends Kernel
+{
+    use MicroKernelTrait;
+
+    public function registerBundles(): iterable
+    {
+        yield new FrameworkBundle();
+        yield new BayloxWorkflowHistoryBundle();
+    }
+
+    public function getCacheDir(): string
+    {
+        return $this->getVarDir().'/cache/'.$this->environment;
+    }
+
+    public function getLogDir(): string
+    {
+        return $this->getVarDir().'/log';
+    }
+
+    protected function getConfigDir(): string
+    {
+        return $this->getVarDir().'/config';
+    }
+
+    protected function configureContainer(ContainerConfigurator $container): void
+    {
+        $container->extension('framework', ['test' => true]);
+    }
+
+    private function getVarDir(): string
+    {
+        return sys_get_temp_dir().'/baylox-workflow-history-bundle/'.hash('xxh128', __DIR__);
+    }
+}
