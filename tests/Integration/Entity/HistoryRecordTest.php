@@ -117,7 +117,7 @@ final class HistoryRecordTest extends KernelTestCase
     }
 
     #[Test]
-    public function entityIsMappedAsReadOnly(): void
+    public function doctrineNeverUpdatesARecord(): void
     {
         $metadata = $this->entityManager->getClassMetadata(HistoryRecord::class);
 
