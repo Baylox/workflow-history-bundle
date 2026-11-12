@@ -55,3 +55,31 @@ jobs:
 
       - name: Tests
         run: composer test
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: pcov
+          tools: flex
+
+      - uses: ramsey/composer-install@v4
+
+      - name: Tests with coverage
+        run: vendor/bin/phpunit --coverage-text --coverage-clover coverage.xml
+
+      - name: Minimum line coverage
+        run: |
+          php -r '
+            $minimum = 95;
+            $metrics = simplexml_load_file("coverage.xml")->project->metrics;
+            $coverage = 100 * (int) $metrics["coveredstatements"] / (int) $metrics["statements"];
+            printf("Line coverage: %.2f%% (minimum: %d%%)\n", $coverage, $minimum);
+            exit($coverage >= $minimum ? 0 : 1);
+          '
