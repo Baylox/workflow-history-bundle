@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Tests\App;
 
 use Baylox\WorkflowHistoryBundle\BayloxWorkflowHistoryBundle;
+use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -17,6 +18,7 @@ final class TestKernel extends Kernel
     public function registerBundles(): iterable
     {
         yield new FrameworkBundle();
+        yield new DoctrineBundle();
         yield new BayloxWorkflowHistoryBundle();
     }
 
@@ -38,6 +40,10 @@ final class TestKernel extends Kernel
     protected function configureContainer(ContainerConfigurator $container): void
     {
         $container->extension('framework', ['test' => true]);
+        $container->extension('doctrine', [
+            'dbal' => ['driver' => 'pdo_sqlite', 'memory' => true],
+            'orm' => [],
+        ]);
     }
 
     private function getVarDir(): string

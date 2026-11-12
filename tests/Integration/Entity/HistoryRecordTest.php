@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Baylox\WorkflowHistoryBundle\Tests\Integration\Entity;
+
+use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
+use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
+use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\ORM\Tools\SchemaValidator;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+
+final class HistoryRecordTest extends KernelTestCase
+{
+    private EntityManagerInterface $entityManager;
+
+    protected function setUp(): void
+    {
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        (new SchemaTool($entityManager))->createSchema($entityManager->getMetadataFactory()->getAllMetadata());
+
+        $this->entityManager = $entityManager;
+    }
+
+    #[Test]
+    public function mappingIsValid(): void
+    {
+        $validator = new SchemaValidator($this->entityManager);
+
+        $errors = $validator->validateMapping();
+
+        self::assertSame([], $errors);
+    }
+
+    #[Test]
+    public function columnNamesDoNotDependOnTheNamingStrategy(): void
+    {
+        $schemaManager = $this->entityManager->getConnection()->createSchemaManager();
+
+        $columns = $schemaManager->listTableColumns('baylox_workflow_history');
+
+        self::assertEqualsCanonicalizing([
+            'position',
+            'workflow_name',
+            'subject_class',
+            'subject_id',
+            'transition_name',
+            'from_places',
+            'to_places',
+            'actor',
+            'occurred_at',
+            'comment',
+            'hash',
+            'hash_version',
+        ], array_keys($columns));
+    }
+
+    #[Test]
+    #[DataProvider('records')]
+    public function recordIsReadBackIdentically(TransitionRecord $record): void
+    {
+        $this->save(new HistoryRecord(position: 7, record: $record, hash: str_repeat('ab', 32), hashVersion: 1));
+
+        $reloaded = $this->reload(7);
+
+        self::assertSame(7, $reloaded->getPosition());
+        self::assertSame(str_repeat('ab', 32), $reloaded->getHash());
+        self::assertSame(1, $reloaded->getHashVersion());
+        $reloadedRecord = $reloaded->toTransitionRecord();
+        self::assertSame($record->workflowName, $reloadedRecord->workflowName);
+        self::assertSame($record->subjectClass, $reloadedRecord->subjectClass);
+        self::assertSame($record->subjectId, $reloadedRecord->subjectId);
+        self::assertSame($record->transitionName, $reloadedRecord->transitionName);
+        self::assertSame($record->from, $reloadedRecord->from);
+        self::assertSame($record->to, $reloadedRecord->to);
+        self::assertSame($record->actor, $reloadedRecord->actor);
+        self::assertSame($record->occurredAt->getTimestamp(), $reloadedRecord->occurredAt->getTimestamp());
+        self::assertSame($record->comment, $reloadedRecord->comment);
+    }
+
+    /**
+     * @return iterable<string, array{TransitionRecord}>
+     */
+    public static function records(): iterable
+    {
+        yield 'every field set' => [self::record()];
+        yield 'no actor and no comment' => [self::record(actor: null, comment: null)];
+    }
+
+    #[Test]
+    public function hashOfAReloadedRecordIsUnchanged(): void
+    {
+        $hasher = new HmacSha256RecordHasher('test-key');
+        $record = self::record(occurredAt: new \DateTimeImmutable('2026-01-15T11:30:00.123456+01:00'));
+        $hash = $hasher->hash($record, null);
+        $this->save(new HistoryRecord(position: 1, record: $record, hash: $hash, hashVersion: $hasher->version()));
+
+        $reloaded = $this->reload(1);
+
+        self::assertSame($hash, $hasher->hash($reloaded->toTransitionRecord(), null));
+    }
+
+    #[Test]
+    public function twoRecordsCannotShareAPosition(): void
+    {
+        $this->save(new HistoryRecord(position: 1, record: self::record(), hash: str_repeat('ab', 32), hashVersion: 1));
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        $this->save(new HistoryRecord(position: 1, record: self::record(), hash: str_repeat('cd', 32), hashVersion: 1));
+    }
+
+    #[Test]
+    public function entityIsMappedAsReadOnly(): void
+    {
+        $metadata = $this->entityManager->getClassMetadata(HistoryRecord::class);
+
+        self::assertTrue($metadata->isReadOnly);
+    }
+
+    private function save(HistoryRecord $historyRecord): void
+    {
+        $this->entityManager->persist($historyRecord);
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+    }
+
+    private function reload(int $position): HistoryRecord
+    {
+        $historyRecord = $this->entityManager->find(HistoryRecord::class, $position);
+        self::assertInstanceOf(HistoryRecord::class, $historyRecord);
+
+        return $historyRecord;
+    }
+
+    private static function record(
+        ?string $actor = 'alice',
+        \DateTimeImmutable $occurredAt = new \DateTimeImmutable('2026-01-15T10:30:00+00:00'),
+        ?string $comment = 'Payé par carte / 3DS',
+    ): TransitionRecord {
+        return new TransitionRecord(
+            workflowName: 'order',
+            subjectClass: 'App\Entity\Order',
+            subjectId: '42',
+            transitionName: 'pay',
+            from: ['review', 'cart'],
+            to: ['paid'],
+            actor: $actor,
+            occurredAt: $occurredAt,
+            comment: $comment,
+        );
+    }
+}
