@@ -41,6 +41,10 @@
     },
     "scripts": {
         "test": "phpunit",
+        "coverage": [
+            "@putenv XDEBUG_MODE=coverage",
+            "phpunit --coverage-text"
+        ],
         "phpstan": "phpstan analyse --memory-limit=1G",
         "cs": "php-cs-fixer check --diff"
     },
