@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping
+                                      https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Baylox\WorkflowHistoryBundle\Entity\HistoryRecord" table="baylox_workflow_history" read-only="true">
+        <id name="position" type="bigint"/>
+        <field name="workflowName" column="workflow_name"/>
+        <field name="subjectClass" column="subject_class"/>
+        <field name="subjectId" column="subject_id"/>
+        <field name="transitionName" column="transition_name"/>
+        <field name="from" column="from_places"/>
+        <field name="to" column="to_places"/>
+        <field name="actor" nullable="true"/>
+        <field name="occurredAt" column="occurred_at" type="bigint"/>
+        <field name="comment" type="text" nullable="true"/>
+        <field name="hash" length="64"/>
+        <field name="hashVersion" column="hash_version" type="smallint"/>
+    </entity>
+</doctrine-mapping>
