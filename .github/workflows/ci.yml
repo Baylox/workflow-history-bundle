@@ -56,6 +56,30 @@ jobs:
       - name: Tests
         run: composer test
 
+  postgresql:
+    name: PostgreSQL
+    runs-on: ubuntu-24.04
+
+    env:
+      DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app?serverVersion=16&charset=utf8
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: flex
+
+      - uses: ramsey/composer-install@v4
+
+      - name: Start PostgreSQL
+        run: docker compose up --detach --wait
+
+      - name: Integration tests
+        run: vendor/bin/phpunit --testsuite integration
+
   coverage:
     name: Coverage
     runs-on: ubuntu-24.04

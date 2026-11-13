@@ -17,13 +17,18 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class HistoryRecordTest extends KernelTestCase
 {
+    private const LARGEST_32_BIT_INTEGER = 2_147_483_647;
+
     private EntityManagerInterface $entityManager;
 
     protected function setUp(): void
     {
         $entityManager = self::getContainer()->get(EntityManagerInterface::class);
         self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
-        (new SchemaTool($entityManager))->createSchema($entityManager->getMetadataFactory()->getAllMetadata());
+        $schemaTool = new SchemaTool($entityManager);
+        $metadata = $entityManager->getMetadataFactory()->getAllMetadata();
+        $schemaTool->dropSchema($metadata);
+        $schemaTool->createSchema($metadata);
 
         $this->entityManager = $entityManager;
     }
@@ -39,12 +44,11 @@ final class HistoryRecordTest extends KernelTestCase
     }
 
     #[Test]
-    public function columnNamesDoNotDependOnTheNamingStrategy(): void
+    public function tableAndColumnNamesDoNotDependOnTheNamingStrategy(): void
     {
-        $schemaManager = $this->entityManager->getConnection()->createSchemaManager();
+        $metadata = $this->entityManager->getClassMetadata(HistoryRecord::class);
 
-        $columns = $schemaManager->listTableColumns('baylox_workflow_history');
-
+        self::assertSame('baylox_workflow_history', $metadata->getTableName());
         self::assertEqualsCanonicalizing([
             'position',
             'workflow_name',
@@ -58,7 +62,7 @@ final class HistoryRecordTest extends KernelTestCase
             'comment',
             'hash',
             'hash_version',
-        ], array_keys($columns));
+        ], $metadata->getColumnNames());
     }
 
     #[Test]
@@ -104,6 +108,38 @@ final class HistoryRecordTest extends KernelTestCase
         $reloaded = $this->reload(1);
 
         self::assertSame($hash, $hasher->hash($reloaded->toTransitionRecord(), null));
+    }
+
+    #[Test]
+    public function occurredAtIsNotLimitedToThirtyTwoBits(): void
+    {
+        $record = self::record(occurredAt: new \DateTimeImmutable('2038-01-19T03:14:08+00:00'));
+        $this->save(new HistoryRecord(position: 1, record: $record, hash: str_repeat('ab', 32), hashVersion: 1));
+
+        $reloaded = $this->reload(1);
+
+        self::assertSame(self::LARGEST_32_BIT_INTEGER + 1, $reloaded->toTransitionRecord()->occurredAt->getTimestamp());
+    }
+
+    #[Test]
+    public function positionIsNotLimitedToThirtyTwoBits(): void
+    {
+        $this->save(new HistoryRecord(position: self::LARGEST_32_BIT_INTEGER + 1, record: self::record(), hash: str_repeat('ab', 32), hashVersion: 1));
+
+        $reloaded = $this->reload(self::LARGEST_32_BIT_INTEGER + 1);
+
+        self::assertSame(self::LARGEST_32_BIT_INTEGER + 1, $reloaded->getPosition());
+    }
+
+    #[Test]
+    public function commentIsNotLimitedTo255Characters(): void
+    {
+        $comment = str_repeat('a', 256);
+        $this->save(new HistoryRecord(position: 1, record: self::record(comment: $comment), hash: str_repeat('ab', 32), hashVersion: 1));
+
+        $reloaded = $this->reload(1);
+
+        self::assertSame($comment, $reloaded->toTransitionRecord()->comment);
     }
 
     #[Test]
