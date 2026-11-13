@@ -1,0 +1,13 @@
+{
+  "rule_sets": [
+    {
+      "matching_content_path": "src/Record/**",
+      "rules": [
+        {
+          "name": "Constructor Over-Injection",
+          "weight": 0.0
+        }
+      ]
+    }
+  ]
+}
