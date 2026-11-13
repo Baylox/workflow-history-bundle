@@ -1,0 +1,17 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Baylox\WorkflowHistoryBundle\Repository;
+
+use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
+
+interface HistoryRecordRepositoryInterface
+{
+    /**
+     * @return array{int, string|null} [0, null] when the chain is empty
+     */
+    public function lastPositionAndHash(): array;
+
+    public function insert(HistoryRecord $historyRecord): void;
+}
