@@ -39,9 +39,10 @@ final class TestKernel extends Kernel
 
     protected function configureContainer(ContainerConfigurator $container): void
     {
+        $container->parameters()->set('env(DATABASE_URL)', 'sqlite:///:memory:');
         $container->extension('framework', ['test' => true]);
         $container->extension('doctrine', [
-            'dbal' => ['driver' => 'pdo_sqlite', 'memory' => true],
+            'dbal' => ['url' => '%env(DATABASE_URL)%'],
             'orm' => [],
         ]);
     }
