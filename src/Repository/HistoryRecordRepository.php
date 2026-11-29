@@ -6,6 +6,7 @@ namespace Baylox\WorkflowHistoryBundle\Repository;
 
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -45,5 +46,20 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
             $types[$mapping->columnName] = $mapping->type;
         }
         $this->getEntityManager()->getConnection()->insert($metadata->getTableName(), $row, $types);
+    }
+
+    public function transactional(\Closure $operation): mixed
+    {
+        return $this->getEntityManager()->getConnection()->transactional($operation);
+    }
+
+    public function tryLockChain(): bool
+    {
+        $connection = $this->getEntityManager()->getConnection();
+        if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            return true;
+        }
+
+        return true === $connection->fetchOne('SELECT pg_try_advisory_xact_lock(?)', [crc32($this->getClassMetadata()->getTableName())]);
     }
 }

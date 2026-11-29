@@ -7,16 +7,21 @@ namespace Baylox\WorkflowHistoryBundle\Tests\Integration\Repository;
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\HttpKernel\KernelInterface;
 
 final class HistoryRecordRepositoryTest extends KernelTestCase
 {
     private EntityManagerInterface $entityManager;
     private HistoryRecordRepository $repository;
+    private ?KernelInterface $otherKernel = null;
 
     protected function setUp(): void
     {
@@ -31,6 +36,13 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
 
         $this->entityManager = $entityManager;
         $this->repository = new HistoryRecordRepository($registry);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->otherKernel?->shutdown();
+
+        parent::tearDown();
     }
 
     #[Test]
@@ -85,6 +97,138 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         $this->repository->insert(self::historyRecord(position: 1));
 
         self::assertSame(1, $this->repository->count());
+    }
+
+    #[Test]
+    public function operationResultIsReturnedOnceItsTransactionIsCommitted(): void
+    {
+        $result = $this->repository->transactional(function (): string {
+            $this->repository->insert(self::historyRecord(position: 1));
+
+            return 'result';
+        });
+
+        self::assertSame('result', $result);
+        self::assertFalse($this->entityManager->getConnection()->isTransactionActive());
+        self::assertSame(1, $this->repository->count());
+    }
+
+    #[Test]
+    public function failedOperationLeavesNothingInTheChain(): void
+    {
+        $failure = new \RuntimeException('Operation failed.');
+        $caught = null;
+
+        try {
+            $this->repository->transactional(function () use ($failure): never {
+                $this->repository->insert(self::historyRecord(position: 1));
+
+                throw $failure;
+            });
+        } catch (\RuntimeException $caught) {
+        }
+
+        self::assertSame($failure, $caught);
+        self::assertSame(0, $this->repository->count());
+    }
+
+    #[Test]
+    public function transactionDoesNotFlushTheEntityManager(): void
+    {
+        $pendingEntity = self::historyRecord(position: 99);
+        $this->entityManager->persist($pendingEntity);
+
+        $this->repository->transactional(fn () => $this->repository->insert(self::historyRecord(position: 1)));
+
+        self::assertSame(1, $this->repository->count());
+    }
+
+    #[Test]
+    public function chainCanBeLockedInsideATransaction(): void
+    {
+        $locked = $this->repository->transactional($this->repository->tryLockChain(...));
+
+        self::assertTrue($locked);
+    }
+
+    #[Test]
+    public function chainIsLockedAgainByTheTransactionThatAlreadyHoldsIt(): void
+    {
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+
+        $first = $this->repository->transactional($this->repository->tryLockChain(...));
+        $second = $this->repository->transactional($this->repository->tryLockChain(...));
+
+        $connection->rollBack();
+        self::assertSame([true, true], [$first, $second]);
+    }
+
+    #[Test]
+    public function chainIsLockedByOneTransactionAtATime(): void
+    {
+        $otherWriter = $this->otherWriter();
+
+        $locks = $this->repository->transactional(fn (): array => [
+            $this->repository->tryLockChain(),
+            $otherWriter->transactional($otherWriter->tryLockChain(...)),
+        ]);
+
+        self::assertSame([true, false], $locks);
+    }
+
+    #[Test]
+    public function chainStaysLockedUntilTheSurroundingTransactionEnds(): void
+    {
+        $otherWriter = $this->otherWriter();
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+        $this->repository->transactional($this->repository->tryLockChain(...));
+
+        $lockedByTheOtherWriter = $otherWriter->transactional($otherWriter->tryLockChain(...));
+
+        $connection->rollBack();
+        self::assertFalse($lockedByTheOtherWriter);
+    }
+
+    /**
+     * @param \Closure(Connection): mixed $endTransaction
+     */
+    #[Test]
+    #[DataProvider('transactionEndings')]
+    public function chainIsReleasedWhenTheTransactionEnds(\Closure $endTransaction): void
+    {
+        $otherWriter = $this->otherWriter();
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+        $locked = $this->repository->tryLockChain();
+
+        $endTransaction($connection);
+
+        self::assertTrue($locked);
+        self::assertTrue($otherWriter->transactional($otherWriter->tryLockChain(...)));
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(Connection): mixed}>
+     */
+    public static function transactionEndings(): iterable
+    {
+        yield 'commit' => [static fn (Connection $connection) => $connection->commit()];
+        yield 'rollback' => [static fn (Connection $connection) => $connection->rollBack()];
+    }
+
+    private function otherWriter(): HistoryRecordRepository
+    {
+        if (!$this->entityManager->getConnection()->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            self::markTestSkipped('The chain is only locked on PostgreSQL.');
+        }
+        $this->otherKernel = self::createKernel();
+        $this->otherKernel->boot();
+        $registry = $this->otherKernel->getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+
+        return new HistoryRecordRepository($registry);
     }
 
     private static function historyRecord(int $position, ?string $hash = null): HistoryRecord
