@@ -50,7 +50,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
 
     public function transactional(\Closure $operation): mixed
     {
-        return $this->getEntityManager()->getConnection()->transactional($operation);
+        return $this->getEntityManager()->getConnection()->transactional(static fn () => $operation());
     }
 
     public function tryLockChain(): bool

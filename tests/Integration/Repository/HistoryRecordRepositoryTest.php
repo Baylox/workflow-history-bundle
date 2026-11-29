@@ -114,6 +114,14 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     }
 
     #[Test]
+    public function operationDoesNotReceiveTheConnection(): void
+    {
+        $arguments = $this->repository->transactional(static fn (mixed ...$arguments): array => $arguments);
+
+        self::assertCount(0, $arguments);
+    }
+
+    #[Test]
     public function failedOperationLeavesNothingInTheChain(): void
     {
         $failure = new \RuntimeException('Operation failed.');
