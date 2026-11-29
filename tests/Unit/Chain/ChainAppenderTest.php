@@ -7,6 +7,7 @@ namespace Baylox\WorkflowHistoryBundle\Tests\Unit\Chain;
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppender;
 use Baylox\WorkflowHistoryBundle\Chain\ChainLockInterface;
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
+use Baylox\WorkflowHistoryBundle\Exception\ChainLockedException;
 use Baylox\WorkflowHistoryBundle\Exception\InvalidRecordException;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Baylox\WorkflowHistoryBundle\Hashing\RecordHasherInterface;
@@ -91,6 +92,22 @@ final class ChainAppenderTest extends TestCase
         $this->expectException(InvalidRecordException::class);
 
         $appender->append(self::record(comment: "\xFF"));
+    }
+
+    #[Test]
+    public function nothingIsInsertedWhileAnotherWriterHoldsTheChain(): void
+    {
+        $repository = $this->createMock(HistoryRecordRepositoryInterface::class);
+        self::configureRepository($repository);
+        $repository->expects(self::never())->method('insert');
+        $locked = new ChainLockedException('The chain is locked.');
+        $lock = self::createStub(ChainLockInterface::class);
+        $lock->method('acquire')->willThrowException($locked);
+        $appender = new ChainAppender($repository, $this->hasher, $lock);
+
+        $this->expectExceptionObject($locked);
+
+        $appender->append(self::record());
     }
 
     #[Test]
