@@ -45,6 +45,7 @@ final class ChainLockTest extends TestCase
         yield 'released between two retries' => [25, 20, 50, 40];
         yield 'released at the timeout, sooner than the next retry' => [50, 20, 50, 50];
         yield 'released before a longer timeout' => [70, 10, 100, 70];
+        yield 'released before a timeout shorter than the retry delay' => [5, 20, 10, 10];
     }
 
     /**
