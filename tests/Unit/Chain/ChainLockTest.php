@@ -27,7 +27,7 @@ final class ChainLockTest extends TestCase
     public function writerWaitsOnlyUntilTheChainIsReleased(int $lockedForMilliseconds, int $retryDelayMilliseconds, int $expectedWaitMilliseconds): void
     {
         $startedAt = $this->clock->now();
-        $lock = $this->lock($lockedForMilliseconds, $retryDelayMilliseconds);
+        $lock = $this->createLock($lockedForMilliseconds, $retryDelayMilliseconds);
 
         $lock->acquire();
 
@@ -51,7 +51,7 @@ final class ChainLockTest extends TestCase
     #[DataProvider('failures')]
     public function writerGivesUpOnceTheTimeoutHasElapsed(string $expectedException): void
     {
-        $lock = $this->lock(lockedForMilliseconds: 60);
+        $lock = $this->createLock(lockedForMilliseconds: 60);
 
         $this->expectException($expectedException);
         $this->expectExceptionMessage('The history chain is still locked by another writer after 50 milliseconds.');
@@ -72,7 +72,7 @@ final class ChainLockTest extends TestCase
     public function waitNeverExceedsTheTimeout(): void
     {
         $startedAt = $this->clock->now();
-        $lock = $this->lock(lockedForMilliseconds: 60);
+        $lock = $this->createLock(lockedForMilliseconds: 60);
 
         try {
             $lock->acquire();
@@ -82,7 +82,7 @@ final class ChainLockTest extends TestCase
         self::assertEquals($startedAt->modify('+50 milliseconds'), $this->clock->now());
     }
 
-    private function lock(int $lockedForMilliseconds, int $retryDelayMilliseconds = 10): ChainLock
+    private function createLock(int $lockedForMilliseconds, int $retryDelayMilliseconds = 10): ChainLock
     {
         $releasedAt = $this->clock->now()->modify('+'.$lockedForMilliseconds.' milliseconds');
         $store = self::createStub(ChainLockStoreInterface::class);

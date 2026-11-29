@@ -31,8 +31,8 @@ final class ChainAppenderTest extends TestCase
     public function recordContinuesTheChain(int $lastPosition, ?string $lastHash, int $expectedPosition): void
     {
         $repository = self::createStub(HistoryRecordRepositoryInterface::class);
-        self::chain($repository, $lastPosition, $lastHash);
-        $appender = $this->appender($repository);
+        self::configureRepository($repository, $lastPosition, $lastHash);
+        $appender = $this->createAppender($repository);
 
         $appended = $appender->append(self::record());
 
@@ -53,11 +53,11 @@ final class ChainAppenderTest extends TestCase
     public function recordCarriesTheVersionOfItsHasher(): void
     {
         $repository = self::createStub(HistoryRecordRepositoryInterface::class);
-        self::chain($repository);
+        self::configureRepository($repository);
         $hasher = self::createStub(RecordHasherInterface::class);
         $hasher->method('version')->willReturn(2);
         $hasher->method('hash')->willReturn(str_repeat('ab', 32));
-        $appender = $this->appender($repository, $hasher);
+        $appender = $this->createAppender($repository, $hasher);
 
         $appended = $appender->append(self::record());
 
@@ -68,12 +68,12 @@ final class ChainAppenderTest extends TestCase
     public function returnedRecordIsTheOneThatWasInserted(): void
     {
         $repository = $this->createMock(HistoryRecordRepositoryInterface::class);
-        self::chain($repository);
+        self::configureRepository($repository);
         $inserted = null;
         $repository->expects(self::once())->method('insert')->willReturnCallback(static function (HistoryRecord $historyRecord) use (&$inserted): void {
             $inserted = $historyRecord;
         });
-        $appender = $this->appender($repository);
+        $appender = $this->createAppender($repository);
 
         $appended = $appender->append(self::record());
 
@@ -84,9 +84,9 @@ final class ChainAppenderTest extends TestCase
     public function nothingIsInsertedWhenTheRecordCannotBeHashed(): void
     {
         $repository = $this->createMock(HistoryRecordRepositoryInterface::class);
-        self::chain($repository);
+        self::configureRepository($repository);
         $repository->expects(self::never())->method('insert');
-        $appender = $this->appender($repository);
+        $appender = $this->createAppender($repository);
 
         $this->expectException(InvalidRecordException::class);
 
@@ -124,13 +124,13 @@ final class ChainAppenderTest extends TestCase
         self::assertSame(['begin', 'lock', 'read', 'insert', 'commit'], $steps);
     }
 
-    private static function chain(Stub&HistoryRecordRepositoryInterface $repository, int $lastPosition = 0, ?string $lastHash = null): void
+    private static function configureRepository(Stub&HistoryRecordRepositoryInterface $repository, int $lastPosition = 0, ?string $lastHash = null): void
     {
         $repository->method('transactional')->willReturnCallback(static fn (\Closure $operation): mixed => $operation());
         $repository->method('lastPositionAndHash')->willReturn([$lastPosition, $lastHash]);
     }
 
-    private function appender(HistoryRecordRepositoryInterface $repository, ?RecordHasherInterface $hasher = null): ChainAppender
+    private function createAppender(HistoryRecordRepositoryInterface $repository, ?RecordHasherInterface $hasher = null): ChainAppender
     {
         return new ChainAppender($repository, $hasher ?? $this->hasher, self::createStub(ChainLockInterface::class));
     }
