@@ -20,19 +20,22 @@ final readonly class ChainAppender implements ChainAppenderInterface
 
     public function append(TransitionRecord $record): HistoryRecord
     {
-        return $this->repository->transactional(function () use ($record): HistoryRecord {
-            $this->lock->acquire();
-            [$lastPosition, $lastHash] = $this->repository->lastPositionAndHash();
+        return $this->repository->transactional(fn (): HistoryRecord => $this->appendToLockedChain($record));
+    }
 
-            $historyRecord = new HistoryRecord(
-                position: $lastPosition + 1,
-                record: $record,
-                hash: $this->hasher->hash($record, $lastHash),
-                hashVersion: $this->hasher->version(),
-            );
-            $this->repository->insert($historyRecord);
+    private function appendToLockedChain(TransitionRecord $record): HistoryRecord
+    {
+        $this->lock->acquire();
+        [$lastPosition, $lastHash] = $this->repository->lastPositionAndHash();
 
-            return $historyRecord;
-        });
+        $historyRecord = new HistoryRecord(
+            position: $lastPosition + 1,
+            record: $record,
+            hash: $this->hasher->hash($record, $lastHash),
+            hashVersion: $this->hasher->version(),
+        );
+        $this->repository->insert($historyRecord);
+
+        return $historyRecord;
     }
 }
