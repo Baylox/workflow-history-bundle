@@ -7,7 +7,7 @@ namespace Baylox\WorkflowHistoryBundle\Tests\Unit\Chain;
 use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
 use Baylox\WorkflowHistoryBundle\Exception\ChainLockedException;
 use Baylox\WorkflowHistoryBundle\Exception\ExceptionInterface;
-use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepositoryInterface;
+use Baylox\WorkflowHistoryBundle\Repository\ChainLockStoreInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -85,9 +85,9 @@ final class ChainLockTest extends TestCase
     private function lock(int $lockedForMilliseconds, int $retryDelayMilliseconds = 10): ChainLock
     {
         $releasedAt = $this->clock->now()->modify('+'.$lockedForMilliseconds.' milliseconds');
-        $repository = self::createStub(HistoryRecordRepositoryInterface::class);
-        $repository->method('tryLockChain')->willReturnCallback(fn (): bool => $this->clock->now() >= $releasedAt);
+        $store = self::createStub(ChainLockStoreInterface::class);
+        $store->method('tryLockChain')->willReturnCallback(fn (): bool => $this->clock->now() >= $releasedAt);
 
-        return new ChainLock($repository, $this->clock, timeoutMilliseconds: 50, retryDelayMilliseconds: $retryDelayMilliseconds);
+        return new ChainLock($store, $this->clock, timeoutMilliseconds: 50, retryDelayMilliseconds: $retryDelayMilliseconds);
     }
 }

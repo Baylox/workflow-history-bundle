@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Chain;
 
 use Baylox\WorkflowHistoryBundle\Exception\ChainLockedException;
-use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepositoryInterface;
+use Baylox\WorkflowHistoryBundle\Repository\ChainLockStoreInterface;
 use Symfony\Component\Clock\ClockInterface;
 
 final readonly class ChainLock implements ChainLockInterface
 {
     public function __construct(
-        private HistoryRecordRepositoryInterface $repository,
+        private ChainLockStoreInterface $store,
         private ClockInterface $clock,
         private int $timeoutMilliseconds,
         private int $retryDelayMilliseconds,
@@ -22,7 +22,7 @@ final readonly class ChainLock implements ChainLockInterface
     {
         $deadline = $this->currentMilliseconds() + $this->timeoutMilliseconds;
 
-        while (!$this->repository->tryLockChain()) {
+        while (!$this->store->tryLockChain()) {
             $remainingMilliseconds = $deadline - $this->currentMilliseconds();
             if ($remainingMilliseconds <= 0) {
                 throw new ChainLockedException('The history chain is still locked by another writer after '.$this->timeoutMilliseconds.' milliseconds.');

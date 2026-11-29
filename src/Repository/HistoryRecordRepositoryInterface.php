@@ -23,9 +23,4 @@ interface HistoryRecordRepositoryInterface
      * @return T
      */
     public function transactional(\Closure $operation): mixed;
-
-    /**
-     * Locks the chain until the transaction ends, unless another transaction holds it.
-     */
-    public function tryLockChain(): bool;
 }

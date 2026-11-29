@@ -12,7 +12,7 @@ use Doctrine\Persistence\ManagerRegistry;
 /**
  * @extends ServiceEntityRepository<HistoryRecord>
  */
-final class HistoryRecordRepository extends ServiceEntityRepository implements HistoryRecordRepositoryInterface
+final class HistoryRecordRepository extends ServiceEntityRepository implements HistoryRecordRepositoryInterface, ChainLockStoreInterface
 {
     public function __construct(ManagerRegistry $registry)
     {
