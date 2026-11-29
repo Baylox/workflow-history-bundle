@@ -165,9 +165,12 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     }
 
     #[Test]
-    public function chainIsLockedByOneTransactionAtATime(): void
+    #[DataProvider('fetchModes')]
+    public function chainIsLockedByOneTransactionAtATime(bool $valuesFetchedAsStrings): void
     {
         $otherWriter = $this->otherWriter();
+        self::fetchValuesAsStrings($this->entityManager->getConnection(), $valuesFetchedAsStrings);
+        self::fetchValuesAsStrings($this->otherConnection(), $valuesFetchedAsStrings);
 
         $locks = $this->repository->transactional(fn (): array => [
             $this->repository->tryLockChain(),
@@ -175,6 +178,15 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         ]);
 
         self::assertSame([true, false], $locks);
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function fetchModes(): iterable
+    {
+        yield 'values fetched with their type' => [false];
+        yield 'values fetched as strings' => [true];
     }
 
     #[Test]
@@ -229,6 +241,21 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         self::assertInstanceOf(ManagerRegistry::class, $registry);
 
         return new HistoryRecordRepository($registry);
+    }
+
+    private function otherConnection(): Connection
+    {
+        $connection = $this->otherKernel?->getContainer()->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(Connection::class, $connection);
+
+        return $connection;
+    }
+
+    private static function fetchValuesAsStrings(Connection $connection, bool $asStrings): void
+    {
+        $pdo = $connection->getNativeConnection();
+        self::assertInstanceOf(\PDO::class, $pdo);
+        $pdo->setAttribute(\PDO::ATTR_STRINGIFY_FETCHES, $asStrings);
     }
 
     private static function historyRecord(int $position, ?string $hash = null): HistoryRecord

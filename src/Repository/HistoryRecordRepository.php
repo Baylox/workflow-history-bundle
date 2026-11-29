@@ -60,6 +60,6 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
             return true;
         }
 
-        return true === $connection->fetchOne('SELECT pg_try_advisory_xact_lock(?)', [crc32($this->getClassMetadata()->getTableName())]);
+        return false !== $connection->fetchOne('SELECT 1 WHERE pg_try_advisory_xact_lock(?)', [crc32($this->getClassMetadata()->getTableName())]);
     }
 }
