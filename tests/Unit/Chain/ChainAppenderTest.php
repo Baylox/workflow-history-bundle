@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Tests\Unit\Chain;
 
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppender;
+use Baylox\WorkflowHistoryBundle\Chain\ChainLockInterface;
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
-use Baylox\WorkflowHistoryBundle\Exception\ChainLockedException;
-use Baylox\WorkflowHistoryBundle\Exception\ExceptionInterface;
 use Baylox\WorkflowHistoryBundle\Exception\InvalidRecordException;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Baylox\WorkflowHistoryBundle\Hashing\RecordHasherInterface;
@@ -17,17 +16,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Clock\MockClock;
 
 final class ChainAppenderTest extends TestCase
 {
     private HmacSha256RecordHasher $hasher;
-    private MockClock $clock;
 
     protected function setUp(): void
     {
         $this->hasher = new HmacSha256RecordHasher('test-key');
-        $this->clock = new MockClock('2026-01-15T10:30:00.980+00:00');
     }
 
     #[Test]
@@ -35,7 +31,7 @@ final class ChainAppenderTest extends TestCase
     public function recordContinuesTheChain(int $lastPosition, ?string $lastHash, int $expectedPosition): void
     {
         $repository = self::createStub(HistoryRecordRepositoryInterface::class);
-        $this->chain($repository, $lastPosition, $lastHash);
+        self::chain($repository, $lastPosition, $lastHash);
         $appender = $this->appender($repository);
 
         $appended = $appender->append(self::record());
@@ -57,7 +53,7 @@ final class ChainAppenderTest extends TestCase
     public function recordCarriesTheVersionOfItsHasher(): void
     {
         $repository = self::createStub(HistoryRecordRepositoryInterface::class);
-        $this->chain($repository);
+        self::chain($repository);
         $hasher = self::createStub(RecordHasherInterface::class);
         $hasher->method('version')->willReturn(2);
         $hasher->method('hash')->willReturn(str_repeat('ab', 32));
@@ -72,7 +68,7 @@ final class ChainAppenderTest extends TestCase
     public function returnedRecordIsTheOneThatWasInserted(): void
     {
         $repository = $this->createMock(HistoryRecordRepositoryInterface::class);
-        $this->chain($repository);
+        self::chain($repository);
         $inserted = null;
         $repository->expects(self::once())->method('insert')->willReturnCallback(static function (HistoryRecord $historyRecord) use (&$inserted): void {
             $inserted = $historyRecord;
@@ -88,7 +84,7 @@ final class ChainAppenderTest extends TestCase
     public function nothingIsInsertedWhenTheRecordCannotBeHashed(): void
     {
         $repository = $this->createMock(HistoryRecordRepositoryInterface::class);
-        $this->chain($repository);
+        self::chain($repository);
         $repository->expects(self::never())->method('insert');
         $appender = $this->appender($repository);
 
@@ -109,11 +105,6 @@ final class ChainAppenderTest extends TestCase
 
             return $result;
         });
-        $repository->method('tryLockChain')->willReturnCallback(static function () use (&$steps): bool {
-            $steps[] = 'lock';
-
-            return true;
-        });
         $repository->method('lastPositionAndHash')->willReturnCallback(static function () use (&$steps): array {
             $steps[] = 'read';
 
@@ -122,92 +113,26 @@ final class ChainAppenderTest extends TestCase
         $repository->method('insert')->willReturnCallback(static function () use (&$steps): void {
             $steps[] = 'insert';
         });
-        $appender = $this->appender($repository);
+        $lock = self::createStub(ChainLockInterface::class);
+        $lock->method('acquire')->willReturnCallback(static function () use (&$steps): void {
+            $steps[] = 'lock';
+        });
+        $appender = new ChainAppender($repository, $this->hasher, $lock);
 
         $appender->append(self::record());
 
         self::assertSame(['begin', 'lock', 'read', 'insert', 'commit'], $steps);
     }
 
-    #[Test]
-    #[DataProvider('releases')]
-    public function writerWaitsOnlyUntilTheChainIsReleased(int $lockedForMilliseconds, int $retryDelayMilliseconds, int $expectedWaitMilliseconds): void
+    private static function chain(Stub&HistoryRecordRepositoryInterface $repository, int $lastPosition = 0, ?string $lastHash = null): void
     {
-        $repository = self::createStub(HistoryRecordRepositoryInterface::class);
-        $this->chain($repository, lockedForMilliseconds: $lockedForMilliseconds);
-        $startedAt = $this->clock->now();
-        $appender = $this->appender($repository, retryDelayMilliseconds: $retryDelayMilliseconds);
-
-        $appended = $appender->append(self::record());
-
-        self::assertSame(1, $appended->getPosition());
-        self::assertEquals($startedAt->modify('+'.$expectedWaitMilliseconds.' milliseconds'), $this->clock->now());
-    }
-
-    /**
-     * @return iterable<string, array{int, int, int}>
-     */
-    public static function releases(): iterable
-    {
-        yield 'free from the start' => [0, 10, 0];
-        yield 'released before the timeout' => [30, 10, 30];
-        yield 'released at the timeout, sooner than the next retry' => [50, 20, 50];
-    }
-
-    /**
-     * @param class-string<\Throwable> $expectedException
-     */
-    #[Test]
-    #[DataProvider('lockFailures')]
-    public function writerGivesUpOnceTheTimeoutHasElapsed(string $expectedException): void
-    {
-        $repository = $this->createMock(HistoryRecordRepositoryInterface::class);
-        $this->chain($repository, lockedForMilliseconds: 60);
-        $repository->expects(self::never())->method('insert');
-        $appender = $this->appender($repository);
-
-        $this->expectException($expectedException);
-        $this->expectExceptionMessage('The history chain is still locked by another writer after 50 milliseconds.');
-
-        $appender->append(self::record());
-    }
-
-    /**
-     * @return iterable<string, array{class-string<\Throwable>}>
-     */
-    public static function lockFailures(): iterable
-    {
-        yield 'its own exception' => [ChainLockedException::class];
-        yield 'a bundle exception' => [ExceptionInterface::class];
-    }
-
-    #[Test]
-    public function waitNeverExceedsTheTimeout(): void
-    {
-        $repository = self::createStub(HistoryRecordRepositoryInterface::class);
-        $this->chain($repository, lockedForMilliseconds: 60);
-        $startedAt = $this->clock->now();
-        $appender = $this->appender($repository);
-
-        try {
-            $appender->append(self::record());
-        } catch (ChainLockedException) {
-        }
-
-        self::assertEquals($startedAt->modify('+50 milliseconds'), $this->clock->now());
-    }
-
-    private function chain(Stub&HistoryRecordRepositoryInterface $repository, int $lastPosition = 0, ?string $lastHash = null, int $lockedForMilliseconds = 0): void
-    {
-        $releasedAt = $this->clock->now()->modify('+'.$lockedForMilliseconds.' milliseconds');
         $repository->method('transactional')->willReturnCallback(static fn (\Closure $operation): mixed => $operation());
-        $repository->method('tryLockChain')->willReturnCallback(fn (): bool => $this->clock->now() >= $releasedAt);
         $repository->method('lastPositionAndHash')->willReturn([$lastPosition, $lastHash]);
     }
 
-    private function appender(HistoryRecordRepositoryInterface $repository, ?RecordHasherInterface $hasher = null, int $retryDelayMilliseconds = 10): ChainAppender
+    private function appender(HistoryRecordRepositoryInterface $repository, ?RecordHasherInterface $hasher = null): ChainAppender
     {
-        return new ChainAppender($repository, $hasher ?? $this->hasher, $this->clock, lockTimeoutMilliseconds: 50, retryDelayMilliseconds: $retryDelayMilliseconds);
+        return new ChainAppender($repository, $hasher ?? $this->hasher, self::createStub(ChainLockInterface::class));
     }
 
     private static function record(?string $comment = 'Payé par carte / 3DS'): TransitionRecord
