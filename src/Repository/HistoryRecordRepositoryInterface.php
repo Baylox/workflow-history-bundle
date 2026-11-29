@@ -25,9 +25,7 @@ interface HistoryRecordRepositoryInterface
     public function transactional(\Closure $operation): mixed;
 
     /**
-     * Must be called inside a transaction. Never blocks: false means that another transaction holds the chain.
-     * Once granted, the lock is held until the outermost transaction ends and is granted again to that transaction.
-     * It is always granted on a platform that cannot lock.
+     * Locks the chain until the transaction ends, unless another transaction holds it.
      */
     public function tryLockChain(): bool;
 }
