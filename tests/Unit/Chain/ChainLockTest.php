@@ -40,6 +40,7 @@ final class ChainLockTest extends TestCase
     public static function releases(): iterable
     {
         yield 'free from the start' => [0, 10, 50, 0];
+        yield 'free without any timeout' => [0, 10, 0, 0];
         yield 'released before the timeout' => [30, 10, 50, 30];
         yield 'released between two retries' => [25, 20, 50, 40];
         yield 'released at the timeout, sooner than the next retry' => [50, 20, 50, 50];
