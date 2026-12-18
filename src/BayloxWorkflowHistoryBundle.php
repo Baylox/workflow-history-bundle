@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle;
 
 use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
+use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\DoctrineOrmMappingsPass;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -18,7 +19,7 @@ final class BayloxWorkflowHistoryBundle extends AbstractBundle
         $definition->rootNode()
             ->children()
                 ->stringNode('secret')
-                    ->info('The key that signs the history chain: at least 32 bytes, for instance the output of bin2hex(random_bytes(32)). Do not reuse APP_SECRET: changing the key makes the existing chain unverifiable.')
+                    ->info('The key that signs the history chain: at least '.HmacSha256RecordHasher::MINIMUM_KEY_BYTES.' bytes, for instance the output of bin2hex(random_bytes(32)). Do not reuse APP_SECRET: changing the key makes the existing chain unverifiable.')
                     ->isRequired()
                     ->cannotBeEmpty()
                 ->end()
