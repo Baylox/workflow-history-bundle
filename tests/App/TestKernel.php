@@ -39,12 +39,16 @@ final class TestKernel extends Kernel
 
     protected function configureContainer(ContainerConfigurator $container): void
     {
-        $container->parameters()->set('env(DATABASE_URL)', 'sqlite:///:memory:');
+        $container->parameters()
+            ->set('env(DATABASE_URL)', 'sqlite:///:memory:')
+            ->set('env(WORKFLOW_HISTORY_SECRET)', 'jetwmHAYB2vcM5jRS1oAOwJwIxqRz0eSAgLp7ukNIt0=');
         $container->extension('framework', ['test' => true]);
         $container->extension('doctrine', [
             'dbal' => ['url' => '%env(DATABASE_URL)%'],
             'orm' => [],
         ]);
+        $container->extension('baylox_workflow_history', ['secret' => '%env(WORKFLOW_HISTORY_SECRET)%']);
+        $container->services()->alias('test.baylox_workflow_history.chain_appender', 'baylox_workflow_history.chain_appender')->public();
     }
 
     private function getVarDir(): string
