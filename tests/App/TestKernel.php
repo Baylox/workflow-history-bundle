@@ -41,13 +41,13 @@ final class TestKernel extends Kernel
     {
         $container->parameters()
             ->set('env(DATABASE_URL)', 'sqlite:///:memory:')
-            ->set('env(WORKFLOW_HISTORY_SECRET)', 'jetwmHAYB2vcM5jRS1oAOwJwIxqRz0eSAgLp7ukNIt0=');
+            ->set('env(WORKFLOW_HISTORY_TEST_SECRET)', 'jetwmHAYB2vcM5jRS1oAOwJwIxqRz0eSAgLp7ukNIt0=');
         $container->extension('framework', ['test' => true]);
         $container->extension('doctrine', [
             'dbal' => ['url' => '%env(DATABASE_URL)%'],
             'orm' => [],
         ]);
-        $container->extension('baylox_workflow_history', ['secret' => '%env(WORKFLOW_HISTORY_SECRET)%']);
+        $container->extension('baylox_workflow_history', ['secret' => '%env(WORKFLOW_HISTORY_TEST_SECRET)%']);
         $container->services()->alias('test.baylox_workflow_history.chain_appender', 'baylox_workflow_history.chain_appender')->public();
     }
 

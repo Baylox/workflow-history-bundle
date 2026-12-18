@@ -15,6 +15,7 @@ use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Extension\ConfigurationExtensionInterface;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
@@ -50,6 +51,29 @@ final class BayloxWorkflowHistoryBundleTest extends TestCase
     {
         yield 'no secret' => [[], 'The child config "secret" under "baylox_workflow_history" must be configured: '.self::SECRET_INFO];
         yield 'empty secret' => [['secret' => ''], 'The path "baylox_workflow_history.secret" cannot contain an empty value, but got "".'];
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    #[Test]
+    #[DataProvider('valuesOfTheWrongType')]
+    public function configurationValuesMustHaveTheTypeTheServicesExpect(array $config, string $expectedMessage): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage($expectedMessage);
+
+        self::processConfiguration($config);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function valuesOfTheWrongType(): iterable
+    {
+        yield 'numeric secret' => [['secret' => 42], 'Invalid type for path "baylox_workflow_history.secret". Expected "string", but got "int".'];
+        yield 'fractional timeout' => [['secret' => self::SECRET, 'lock' => ['timeout' => 2.5]], 'Invalid type for path "baylox_workflow_history.lock.timeout". Expected "int", but got "float".'];
+        yield 'fractional retry delay' => [['secret' => self::SECRET, 'lock' => ['retry_delay' => 2.5]], 'Invalid type for path "baylox_workflow_history.lock.retry_delay". Expected "int", but got "float".'];
     }
 
     #[Test]
@@ -110,6 +134,7 @@ final class BayloxWorkflowHistoryBundleTest extends TestCase
         $container = self::loadExtension(['secret' => self::SECRET]);
 
         self::assertSame(self::SECRET, $container->getDefinition('baylox_workflow_history.hasher')->getArgument(0));
+        self::assertNotContains(self::SECRET, $container->getParameterBag()->all());
     }
 
     #[Test]
@@ -127,6 +152,16 @@ final class BayloxWorkflowHistoryBundleTest extends TestCase
         $container = self::loadExtension(['secret' => self::SECRET]);
 
         self::assertEquals(new Reference('baylox_workflow_history.clock'), $container->getDefinition('baylox_workflow_history.chain_lock')->getArgument(1));
+    }
+
+    #[Test]
+    public function noBundleServiceIsPublic(): void
+    {
+        $container = self::loadExtension(['secret' => self::SECRET]);
+
+        $public = array_filter($container->getDefinitions(), static fn (Definition $definition): bool => $definition->isPublic() && !$definition->isSynthetic());
+
+        self::assertSame([], array_keys($public));
     }
 
     #[Test]
