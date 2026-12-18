@@ -15,7 +15,6 @@ use Doctrine\DBAL\Exception\NotNullConstraintViolationException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
-use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
@@ -110,8 +109,8 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     public function otherDatabaseFailuresAreNotDisguisedAsAConflict(string $sabotage, string $expectedException): void
     {
         $connection = $this->entityManager->getConnection();
-        if ($connection->getDatabasePlatform() instanceof SQLitePlatform && str_contains($sabotage, 'NOT NULL')) {
-            self::markTestSkipped('SQLite cannot add a NOT NULL column without a default value.');
+        if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform && str_contains($sabotage, 'NOT NULL')) {
+            self::markTestSkipped('Only run on PostgreSQL: SQLite cannot add a NOT NULL column without a default value.');
         }
         $connection->executeStatement($sabotage);
 
