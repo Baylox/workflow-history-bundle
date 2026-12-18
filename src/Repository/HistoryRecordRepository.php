@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Repository;
 
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
+use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -45,7 +47,12 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
             $row[$mapping->columnName] = $metadata->getFieldValue($historyRecord, $field);
             $types[$mapping->columnName] = $mapping->type;
         }
-        $this->getEntityManager()->getConnection()->insert($metadata->getTableName(), $row, $types);
+
+        try {
+            $this->getEntityManager()->getConnection()->insert($metadata->getTableName(), $row, $types);
+        } catch (UniqueConstraintViolationException $exception) {
+            throw new ChainConflictException('Position '.$historyRecord->getPosition().' of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on other platforms, the bundle does not lock the chain yet. Retry the whole transaction.', previous: $exception);
+        }
     }
 
     public function transactional(\Closure $operation): mixed

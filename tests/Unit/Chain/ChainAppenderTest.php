@@ -7,6 +7,7 @@ namespace Baylox\WorkflowHistoryBundle\Tests\Unit\Chain;
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppender;
 use Baylox\WorkflowHistoryBundle\Chain\ChainLockInterface;
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
+use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
 use Baylox\WorkflowHistoryBundle\Exception\ChainLockedException;
 use Baylox\WorkflowHistoryBundle\Exception\InvalidRecordException;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
@@ -106,6 +107,20 @@ final class ChainAppenderTest extends TestCase
         $appender = new ChainAppender($repository, $this->hasher, $lock);
 
         $this->expectExceptionObject($locked);
+
+        $appender->append(self::record());
+    }
+
+    #[Test]
+    public function conflictingInsertIsNeitherHiddenNorRetried(): void
+    {
+        $repository = $this->createMock(HistoryRecordRepositoryInterface::class);
+        self::configureRepository($repository);
+        $conflict = new ChainConflictException('Position 1 of the history chain is already taken.');
+        $repository->expects(self::once())->method('insert')->willThrowException($conflict);
+        $appender = $this->createAppender($repository);
+
+        $this->expectExceptionObject($conflict);
 
         $appender->append(self::record());
     }

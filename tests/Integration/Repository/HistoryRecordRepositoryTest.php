@@ -5,10 +5,17 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Tests\Integration\Repository;
 
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
+use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
+use Baylox\WorkflowHistoryBundle\Exception\ExceptionInterface;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DeadlockException;
+use Doctrine\DBAL\Exception\NotNullConstraintViolationException;
+use Doctrine\DBAL\Exception\TableNotFoundException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
@@ -74,6 +81,69 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
 
         $stored = $this->entityManager->find(HistoryRecord::class, 1);
         self::assertEquals($historyRecord, $stored);
+    }
+
+    #[Test]
+    public function takenPositionIsRefusedWithItsLikelyCauses(): void
+    {
+        $first = self::historyRecord(position: 2, hash: str_repeat('aa', 32));
+        $this->repository->insert($first);
+        $caught = null;
+
+        try {
+            $this->repository->insert(self::historyRecord(position: 2, hash: str_repeat('bb', 32)));
+        } catch (ChainConflictException $caught) {
+        }
+
+        self::assertInstanceOf(ExceptionInterface::class, $caught);
+        self::assertSame('Position 2 of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on other platforms, the bundle does not lock the chain yet. Retry the whole transaction.', $caught->getMessage());
+        self::assertInstanceOf(UniqueConstraintViolationException::class, $caught->getPrevious());
+        $this->entityManager->clear();
+        self::assertEquals($first, $this->entityManager->find(HistoryRecord::class, 2));
+    }
+
+    /**
+     * @param class-string<\Throwable> $expectedException
+     */
+    #[Test]
+    #[DataProvider('otherFailures')]
+    public function otherDatabaseFailuresAreNotDisguisedAsAConflict(string $sabotage, string $expectedException): void
+    {
+        $connection = $this->entityManager->getConnection();
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform && str_contains($sabotage, 'NOT NULL')) {
+            self::markTestSkipped('SQLite cannot add a NOT NULL column without a default value.');
+        }
+        $connection->executeStatement($sabotage);
+
+        $this->expectException($expectedException);
+
+        $this->repository->insert(self::historyRecord(position: 1));
+    }
+
+    /**
+     * @return iterable<string, array{string, class-string<\Throwable>}>
+     */
+    public static function otherFailures(): iterable
+    {
+        yield 'missing table' => ['DROP TABLE baylox_workflow_history', TableNotFoundException::class];
+        yield 'column the record does not fill' => ['ALTER TABLE baylox_workflow_history ADD extra INTEGER NOT NULL', NotNullConstraintViolationException::class];
+    }
+
+    #[Test]
+    public function writerThatWaitedUnderRepeatableReadIsToldWhyItsInsertFailed(): void
+    {
+        $failure = $this->raceWithAWriterThatReadTheChainBeforeWaiting('REPEATABLE READ');
+
+        self::assertInstanceOf(ChainConflictException::class, $failure);
+        self::assertInstanceOf(UniqueConstraintViolationException::class, $failure->getPrevious());
+    }
+
+    #[Test]
+    public function serializationFailureIsLeftForTheApplicationToRetry(): void
+    {
+        $failure = $this->raceWithAWriterThatReadTheChainBeforeWaiting('SERIALIZABLE');
+
+        self::assertInstanceOf(DeadlockException::class, $failure);
     }
 
     #[Test]
@@ -236,6 +306,37 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     {
         yield 'commit' => [static fn (Connection $connection) => $connection->commit()];
         yield 'rollback' => [static fn (Connection $connection) => $connection->rollBack()];
+    }
+
+    private function raceWithAWriterThatReadTheChainBeforeWaiting(string $isolationLevel): ?\Throwable
+    {
+        $otherWriter = $this->otherWriter();
+        $otherConnection = $this->otherConnection();
+        $connection = $this->entityManager->getConnection();
+
+        try {
+            $otherWriter->transactional(function () use ($otherWriter, $otherConnection, $connection, $isolationLevel): void {
+                $otherConnection->executeStatement('SET TRANSACTION ISOLATION LEVEL '.$isolationLevel);
+                $connection->beginTransaction();
+                $connection->executeStatement('SET TRANSACTION ISOLATION LEVEL '.$isolationLevel);
+                $this->repository->tryLockChain();
+                $otherWriter->tryLockChain();
+                self::appendTo($this->repository);
+                $connection->commit();
+                $otherWriter->tryLockChain();
+                self::appendTo($otherWriter);
+            });
+        } catch (\Throwable $failure) {
+            return $failure;
+        }
+
+        return null;
+    }
+
+    private static function appendTo(HistoryRecordRepository $writer): void
+    {
+        [$lastPosition] = $writer->lastPositionAndHash();
+        $writer->insert(self::historyRecord(position: $lastPosition + 1));
     }
 
     private function otherWriter(): HistoryRecordRepository
