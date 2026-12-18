@@ -25,7 +25,7 @@ final class ChainAppenderTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->hasher = new HmacSha256RecordHasher('test-key');
+        $this->hasher = new HmacSha256RecordHasher(str_repeat('k', 32));
     }
 
     #[Test]
