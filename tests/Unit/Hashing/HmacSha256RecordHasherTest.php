@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 
 final class HmacSha256RecordHasherTest extends TestCase
 {
-    private const KEY = 'test-key';
+    private const KEY = 'a-32-byte-key-for-the-unit-tests';
 
     #[Test]
     public function versionIsOne(): void
@@ -32,7 +32,7 @@ final class HmacSha256RecordHasherTest extends TestCase
 
         $hash = $hasher->hash(self::record(), null);
 
-        self::assertSame('a19e0c4c388202c17b811300e8159029cbdd61497237c2993147c333ccc3a226', $hash);
+        self::assertSame('daa5b0c1c025ff35826ac355022e8cdcc26a73a88c7f693e98c2b4ee8847b273', $hash);
     }
 
     #[Test]
@@ -42,7 +42,7 @@ final class HmacSha256RecordHasherTest extends TestCase
 
         $hash = $hasher->hash(self::record(), str_repeat('ab', 32));
 
-        self::assertSame('6fa211eafaa06a5f7b43faec4da3986a34bb0a27f6fab9a21dfe6a313d0859b8', $hash);
+        self::assertSame('5a21c82b6d321b644fbb99735f4f152bd196f9d33611336e14968a582a62a0f6', $hash);
     }
 
     #[Test]
@@ -146,18 +146,48 @@ final class HmacSha256RecordHasherTest extends TestCase
         $record = self::record();
 
         $hash = (new HmacSha256RecordHasher(self::KEY))->hash($record, null);
-        $withAnotherKey = (new HmacSha256RecordHasher('another-key'))->hash($record, null);
+        $withAnotherKey = (new HmacSha256RecordHasher('another-32-byte-key-for-the-test'))->hash($record, null);
 
         self::assertNotSame($hash, $withAnotherKey);
     }
 
     #[Test]
-    public function emptyKeyIsRejected(): void
+    #[DataProvider('shortKeys')]
+    public function keyShorterThanThirtyTwoBytesIsRejected(string $key): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The HMAC key must not be empty.');
+        $this->expectExceptionMessage('The HMAC key must be at least 32 bytes long, for instance the output of bin2hex(random_bytes(32)).');
 
-        new HmacSha256RecordHasher('');
+        new HmacSha256RecordHasher($key);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function shortKeys(): iterable
+    {
+        yield 'empty key' => [''];
+        yield '31 bytes' => [str_repeat('k', 31)];
+    }
+
+    #[Test]
+    #[DataProvider('longEnoughKeys')]
+    public function keysOfThirtyTwoBytesOrMoreSignTheRecord(string $key, string $expectedHash): void
+    {
+        $hasher = new HmacSha256RecordHasher($key);
+
+        $hash = $hasher->hash(self::record(), null);
+
+        self::assertSame($expectedHash, $hash);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function longEnoughKeys(): iterable
+    {
+        yield '32 bytes in 16 characters' => [str_repeat('é', 16), '0a4496029dbefec8710871c27541f41f0e1c867d1da8280a01b269d004004604'];
+        yield 'longer than 32 bytes' => [str_repeat('k', 64), 'ae4bfafc0b15e5ec0896ff3e0eaa084839c4a909cfb092cfb7020459383fb025'];
     }
 
     #[Test]
@@ -185,7 +215,7 @@ final class HmacSha256RecordHasherTest extends TestCase
      */
     public static function failures(): iterable
     {
-        yield 'empty key' => [static fn () => new HmacSha256RecordHasher('')];
+        yield 'short key' => [static fn () => new HmacSha256RecordHasher(str_repeat('k', 31))];
         yield 'invalid UTF-8' => [static fn () => (new HmacSha256RecordHasher(self::KEY))->hash(self::record(comment: "\xB1\x31"), null)];
     }
 

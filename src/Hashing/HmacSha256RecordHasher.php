@@ -12,12 +12,13 @@ final readonly class HmacSha256RecordHasher implements RecordHasherInterface
 {
     private const VERSION = 1;
     private const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
+    private const MINIMUM_KEY_BYTES = 32;
 
     public function __construct(
         #[\SensitiveParameter] private string $key,
     ) {
-        if ('' === $key) {
-            throw new InvalidArgumentException('The HMAC key must not be empty.');
+        if (\strlen($key) < self::MINIMUM_KEY_BYTES) {
+            throw new InvalidArgumentException('The HMAC key must be at least '.self::MINIMUM_KEY_BYTES.' bytes long, for instance the output of bin2hex(random_bytes(32)).');
         }
     }
 

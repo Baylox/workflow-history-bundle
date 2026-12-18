@@ -100,7 +100,7 @@ final class HistoryRecordTest extends KernelTestCase
     #[Test]
     public function hashOfAReloadedRecordIsUnchanged(): void
     {
-        $hasher = new HmacSha256RecordHasher('test-key');
+        $hasher = new HmacSha256RecordHasher(str_repeat('k', 32));
         $record = self::record(occurredAt: new \DateTimeImmutable('2026-01-15T11:30:00.123456+01:00'));
         $hash = $hasher->hash($record, null);
         $this->save(new HistoryRecord(position: 1, record: $record, hash: $hash, hashVersion: $hasher->version()));
