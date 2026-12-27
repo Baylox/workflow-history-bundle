@@ -113,6 +113,10 @@ final class VerifyChainCommandTest extends KernelTestCase
             ],
             'The history chain is broken at position 2: the position appears more than once. The records before it are intact.',
         ];
+        yield 'record forged before the first position' => [
+            ["INSERT INTO baylox_workflow_history (position, workflow_name, subject_class, subject_id, transition_name, from_places, to_places, actor, occurred_at, comment, hash, hash_version) SELECT 0, workflow_name, subject_class, subject_id, 'refund', from_places, to_places, 'mallory', occurred_at, comment, hash, hash_version FROM baylox_workflow_history WHERE position = 1"],
+            'The history chain is broken at position 0: the position is below 1. The records before it are intact.',
+        ];
         yield 'unknown hash version' => [
             ['UPDATE baylox_workflow_history SET hash_version = 99 WHERE position = 4'],
             'The history chain is broken at position 4: no hasher is registered for the hash version of the record. The records before it are intact.',
@@ -129,18 +133,6 @@ final class VerifyChainCommandTest extends KernelTestCase
             ["UPDATE baylox_workflow_history SET to_places = '\"paid\"' WHERE position = 2"],
             'The history chain is broken at position 2: the record cannot be read. The records before it are intact.',
         ];
-    }
-
-    #[Test]
-    public function recordForgedBeforeTheFirstPositionIsNamed(): void
-    {
-        self::appendRecords(2);
-        $this->connection->executeStatement("INSERT INTO baylox_workflow_history (position, workflow_name, subject_class, subject_id, transition_name, from_places, to_places, actor, occurred_at, comment, hash, hash_version) SELECT 0, workflow_name, subject_class, subject_id, 'refund', from_places, to_places, 'mallory', occurred_at, comment, hash, hash_version FROM baylox_workflow_history WHERE position = 1");
-
-        $tester = self::verifyChain();
-
-        self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('The history chain is broken at position 0: the position is below 1. The records before it are intact.', self::flatten($tester->getDisplay()));
     }
 
     private static function verifyChain(): CommandTester

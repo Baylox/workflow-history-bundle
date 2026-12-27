@@ -17,6 +17,7 @@ use Baylox\WorkflowHistoryBundle\Verification\FaultReason;
 use Baylox\WorkflowHistoryBundle\Verification\VerificationResult;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class ChainVerifierTest extends TestCase
@@ -71,8 +72,8 @@ final class ChainVerifierTest extends TestCase
      */
     public static function batchedChains(): iterable
     {
-        yield 'last batch incomplete' => [6, [[null, 3], [3, 3], [5, 3]]];
-        yield 'last batch complete' => [5, [[null, 3], [3, 3], [5, 3]]];
+        yield 'chain ends inside a batch' => [6, [[null, 3], [3, 3], [5, 3]]];
+        yield 'chain ends on a full batch' => [5, [[null, 3], [3, 3], [5, 3]]];
         yield 'empty chain' => [0, [[null, 3]]];
     }
 
@@ -172,14 +173,16 @@ final class ChainVerifierTest extends TestCase
     }
 
     #[Test]
-    public function positionBelowOneIsReported(): void
+    #[TestWith([0])]
+    #[TestWith([-1])]
+    public function positionBelowOneIsReported(int $position): void
     {
         $chain = $this->chain(2);
-        array_unshift($chain, self::withPosition($chain[0], 0));
+        array_unshift($chain, self::withPosition($chain[0], $position));
 
         $result = (new ChainVerifier(self::reader($chain), [$this->hasher]))->verify();
 
-        self::assertEquals(VerificationResult::broken(0, new ChainFault(0, FaultReason::InvalidPosition)), $result);
+        self::assertEquals(VerificationResult::broken(0, new ChainFault($position, FaultReason::InvalidPosition)), $result);
     }
 
     #[Test]
@@ -195,6 +198,17 @@ final class ChainVerifierTest extends TestCase
     }
 
     #[Test]
+    public function recordHashedWithTheHasherOfAnotherVersionIsAltered(): void
+    {
+        $chain = $this->chain(2);
+        $chain[1] = new HistoryRecord(2, $chain[1]->toTransitionRecord(), $chain[1]->getHash(), 2);
+
+        $result = (new ChainVerifier(self::reader($chain), [$this->hasher, self::fakeHasher(2)]))->verify();
+
+        self::assertEquals(VerificationResult::broken(1, new ChainFault(2, FaultReason::AlteredRecord)), $result);
+    }
+
+    #[Test]
     public function recordOfAnUnknownHashVersionIsReported(): void
     {
         $chain = $this->chain(3);
@@ -206,25 +220,25 @@ final class ChainVerifierTest extends TestCase
     }
 
     #[Test]
-    public function unreadableRecordIsReported(): void
+    #[DataProvider('unreadableRecords')]
+    public function positionOfAnUnreadableRecordIsCheckedFirst(int $length, int $unreadablePosition, ChainFault $expectedFault): void
     {
-        $chain = $this->chain(2);
-        $reader = self::reader($chain, unreadablePosition: 3);
+        $reader = self::reader($this->chain($length), unreadablePosition: $unreadablePosition);
 
         $result = (new ChainVerifier($reader, [$this->hasher]))->verify();
 
-        self::assertEquals(VerificationResult::broken(2, new ChainFault(3, FaultReason::UnreadableRecord)), $result);
+        self::assertEquals(VerificationResult::broken($length, $expectedFault), $result);
     }
 
-    #[Test]
-    public function missingRecordBeforeAnUnreadableOneIsReportedFirst(): void
+    /**
+     * @return iterable<string, array{int, int, ChainFault}>
+     */
+    public static function unreadableRecords(): iterable
     {
-        $chain = $this->chain(2);
-        $reader = self::reader($chain, unreadablePosition: 5);
-
-        $result = (new ChainVerifier($reader, [$this->hasher]))->verify();
-
-        self::assertEquals(VerificationResult::broken(2, new ChainFault(3, FaultReason::MissingRecord)), $result);
+        yield 'expected position' => [2, 3, new ChainFault(3, FaultReason::UnreadableRecord)];
+        yield 'after a gap' => [2, 5, new ChainFault(3, FaultReason::MissingRecord)];
+        yield 'repeated position' => [2, 2, new ChainFault(2, FaultReason::RepeatedPosition)];
+        yield 'position below 1' => [0, 0, new ChainFault(0, FaultReason::InvalidPosition)];
     }
 
     #[Test]
@@ -269,21 +283,11 @@ final class ChainVerifierTest extends TestCase
      */
     private static function reader(array $records, array &$reads = [], ?int $unreadablePosition = null): ChainReaderInterface
     {
-        $records = array_values($records);
         $reader = self::createStub(ChainReaderInterface::class);
         $reader->method('recordsFrom')->willReturnCallback(static function (?int $position, int $limit) use ($records, &$reads, $unreadablePosition): \Generator {
             $reads[] = [$position, $limit];
-            $offset = 0;
-            foreach ($records as $index => $record) {
-                if (null === $position || $record->getPosition() >= $position) {
-                    $offset = $index;
-                    break;
-                }
-                $offset = $index + 1;
-            }
-            foreach (\array_slice($records, $offset, $limit) as $record) {
-                yield $record;
-            }
+            $following = array_filter($records, static fn (HistoryRecord $record): bool => null === $position || $record->getPosition() >= $position);
+            yield from \array_slice($following, 0, $limit);
             if (null !== $unreadablePosition) {
                 throw new UnreadableRecordException($unreadablePosition);
             }

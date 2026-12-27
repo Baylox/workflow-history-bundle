@@ -11,8 +11,8 @@ use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception as DBALException;
 use Doctrine\DBAL\Exception\DeadlockException;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\NotNullConstraintViolationException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -22,11 +22,15 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpKernel\KernelInterface;
 
 final class HistoryRecordRepositoryTest extends KernelTestCase
 {
+    /** SQLSTATE of PostgreSQL. */
+    private const INVALID_TEXT_REPRESENTATION = '22P02';
+
     private EntityManagerInterface $entityManager;
     private HistoryRecordRepository $repository;
     private ?KernelInterface $otherKernel = null;
@@ -362,6 +366,44 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     }
 
     #[Test]
+    #[TestWith([null])]
+    #[TestWith([''])]
+    public function optionalTextIsReadBackExactly(?string $text): void
+    {
+        $record = new TransitionRecord(
+            workflowName: 'order',
+            subjectClass: 'App\Entity\Order',
+            subjectId: '42',
+            transitionName: 'pay',
+            from: ['cart'],
+            to: ['paid'],
+            actor: $text,
+            occurredAt: new \DateTimeImmutable('2026-01-15T10:30:00+00:00'),
+            comment: $text,
+        );
+        $this->repository->insert(new HistoryRecord(1, $record, str_repeat('ab', 32), 1));
+
+        [$read] = iterator_to_array($this->repository->recordsFrom(null, 10), false);
+
+        self::assertSame($text, $read->toTransitionRecord()->actor);
+        self::assertSame($text, $read->toTransitionRecord()->comment);
+    }
+
+    #[Test]
+    #[DataProvider('fetchModes')]
+    public function unreadableRecordIsReportedWhateverTheFetchMode(bool $valuesFetchedAsStrings): void
+    {
+        $this->repository->insert(self::historyRecord(position: 1));
+        $this->corruptFromPlacesOfPosition(1, '"cart"');
+        self::fetchValuesAsStrings($this->entityManager->getConnection(), $valuesFetchedAsStrings);
+
+        $this->expectException(UnreadableRecordException::class);
+        $this->expectExceptionMessage('The record at position 1 of the history chain cannot be read.');
+
+        iterator_to_array($this->repository->recordsFrom(null, 10), false);
+    }
+
+    #[Test]
     public function readingDoesNotLoadTheRecordsIntoTheEntityManager(): void
     {
         $this->repository->insert(self::historyRecord(position: 1));
@@ -404,6 +446,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         yield 'JSON that is not a list' => ['"cart"'];
         yield 'list of lists' => ['[["cart"], "review"]'];
         yield 'list of numbers' => ['[1, 2]'];
+        yield 'list mixing strings and numbers' => ['["cart", 1]'];
         yield 'JSON null' => ['null'];
         yield 'empty string' => [''];
         yield 'JSON object' => ['{"place": "cart"}'];
@@ -413,7 +456,10 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     {
         try {
             $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET from_places = ? WHERE position = ?', [$fromPlaces, $position]);
-        } catch (DBALException $exception) {
+        } catch (DriverException $exception) {
+            if (self::INVALID_TEXT_REPRESENTATION !== $exception->getSQLState()) {
+                throw $exception;
+            }
             self::markTestSkipped('The database refuses this value itself: '.$exception->getMessage());
         }
     }
