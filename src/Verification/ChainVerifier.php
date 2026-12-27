@@ -19,15 +19,15 @@ final readonly class ChainVerifier implements ChainVerifierInterface
     private array $hashers;
 
     /**
-     * @param iterable<RecordHasherInterface> $hashers every hasher a record of the chain may have been hashed with
+     * @param iterable<RecordHasherInterface> $hashers
      */
     public function __construct(
         private ChainReaderInterface $reader,
         iterable $hashers,
         private int $batchSize = self::DEFAULT_BATCH_SIZE,
     ) {
-        if ($batchSize < 1) {
-            throw new InvalidArgumentException('The batch size must be at least 1, got '.$batchSize.'.');
+        if ($batchSize < 2) {
+            throw new InvalidArgumentException('The batch size must be at least 2, got '.$batchSize.'.');
         }
         $this->hashers = self::indexByVersion($hashers);
     }
@@ -56,6 +56,8 @@ final readonly class ChainVerifier implements ChainVerifierInterface
     }
 
     /**
+     * Each batch starts again at the last position read, otherwise a position repeated across two batches would be missed.
+     *
      * @return \Generator<HistoryRecord>
      */
     private function recordsInOrder(): \Generator
@@ -63,10 +65,14 @@ final readonly class ChainVerifier implements ChainVerifierInterface
         $lastPosition = null;
         do {
             $read = 0;
-            foreach ($this->reader->recordsAfter($lastPosition, $this->batchSize) as $record) {
+            foreach ($this->reader->recordsFrom($lastPosition, $this->batchSize) as $record) {
+                $alreadyRead = 0 === $read && $record->getPosition() === $lastPosition;
+                ++$read;
+                if ($alreadyRead) {
+                    continue;
+                }
                 yield $record;
                 $lastPosition = $record->getPosition();
-                ++$read;
             }
         } while ($read === $this->batchSize);
     }

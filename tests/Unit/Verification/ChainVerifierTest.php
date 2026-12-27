@@ -58,7 +58,7 @@ final class ChainVerifierTest extends TestCase
     {
         $reads = [];
         $reader = self::reader($this->chain($length), $reads);
-        $verifier = new ChainVerifier($reader, [$this->hasher], batchSize: 2);
+        $verifier = new ChainVerifier($reader, [$this->hasher], batchSize: 3);
 
         $result = $verifier->verify();
 
@@ -71,9 +71,9 @@ final class ChainVerifierTest extends TestCase
      */
     public static function batchedChains(): iterable
     {
-        yield 'last batch incomplete' => [5, [[null, 2], [2, 2], [4, 2]]];
-        yield 'last batch complete' => [4, [[null, 2], [2, 2], [4, 2]]];
-        yield 'empty chain' => [0, [[null, 2]]];
+        yield 'last batch incomplete' => [6, [[null, 3], [3, 3], [5, 3]]];
+        yield 'last batch complete' => [5, [[null, 3], [3, 3], [5, 3]]];
+        yield 'empty chain' => [0, [[null, 3]]];
     }
 
     #[Test]
@@ -151,14 +151,24 @@ final class ChainVerifierTest extends TestCase
     }
 
     #[Test]
-    public function repeatedPositionIsReported(): void
+    #[DataProvider('repeatedPositions')]
+    public function repeatedPositionIsReported(int $batchSize): void
     {
         $chain = $this->chain(3);
         $chain[] = $chain[2];
 
-        $result = (new ChainVerifier(self::reader($chain), [$this->hasher]))->verify();
+        $result = (new ChainVerifier(self::reader($chain), [$this->hasher], $batchSize))->verify();
 
         self::assertEquals(VerificationResult::broken(3, new ChainFault(3, FaultReason::RepeatedPosition)), $result);
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function repeatedPositions(): iterable
+    {
+        yield 'in the same batch' => [4];
+        yield 'across two batches' => [3];
     }
 
     #[Test]
@@ -218,12 +228,12 @@ final class ChainVerifierTest extends TestCase
     }
 
     #[Test]
-    public function batchSizeMustBePositive(): void
+    public function batchMustHoldMoreThanTheRecordAlreadyRead(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The batch size must be at least 1, got 0.');
+        $this->expectExceptionMessage('The batch size must be at least 2, got 1.');
 
-        new ChainVerifier(self::reader([]), [$this->hasher], batchSize: 0);
+        new ChainVerifier(self::reader([]), [$this->hasher], batchSize: 1);
     }
 
     #[Test]
@@ -261,11 +271,11 @@ final class ChainVerifierTest extends TestCase
     {
         $records = array_values($records);
         $reader = self::createStub(ChainReaderInterface::class);
-        $reader->method('recordsAfter')->willReturnCallback(static function (?int $position, int $limit) use ($records, &$reads, $unreadablePosition): \Generator {
+        $reader->method('recordsFrom')->willReturnCallback(static function (?int $position, int $limit) use ($records, &$reads, $unreadablePosition): \Generator {
             $reads[] = [$position, $limit];
             $offset = 0;
             foreach ($records as $index => $record) {
-                if (null === $position || $record->getPosition() > $position) {
+                if (null === $position || $record->getPosition() >= $position) {
                     $offset = $index;
                     break;
                 }

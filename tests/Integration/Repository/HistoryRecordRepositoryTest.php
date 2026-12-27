@@ -310,13 +310,13 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     }
 
     #[Test]
-    public function recordsAfterAPositionAreReadInOrderUpToTheLimit(): void
+    public function recordsFromAPositionAreReadInOrderUpToTheLimit(): void
     {
         foreach ([4, 2, 5, 1, 3] as $position) {
             $this->repository->insert(self::historyRecord(position: $position, hash: str_repeat((string) $position, 64)));
         }
 
-        $records = iterator_to_array($this->repository->recordsAfter(1, 3), false);
+        $records = iterator_to_array($this->repository->recordsFrom(2, 3), false);
 
         self::assertEquals([
             self::historyRecord(position: 2, hash: str_repeat('2', 64)),
@@ -332,17 +332,17 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
             $this->repository->insert(self::historyRecord(position: $position));
         }
 
-        $positions = array_map(static fn (HistoryRecord $record): int => $record->getPosition(), iterator_to_array($this->repository->recordsAfter(null, 3), false));
+        $positions = array_map(static fn (HistoryRecord $record): int => $record->getPosition(), iterator_to_array($this->repository->recordsFrom(null, 3), false));
 
         self::assertSame([-3, 0, 1], $positions);
     }
 
     #[Test]
-    public function nothingIsReadAfterTheLastPosition(): void
+    public function nothingIsReadPastTheLastPosition(): void
     {
         $this->repository->insert(self::historyRecord(position: 1));
 
-        $records = iterator_to_array($this->repository->recordsAfter(1, 10), false);
+        $records = iterator_to_array($this->repository->recordsFrom(2, 10), false);
 
         self::assertSame([], $records);
     }
@@ -355,7 +355,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         $this->repository->insert($historyRecord);
         self::fetchValuesAsStrings($this->entityManager->getConnection(), $valuesFetchedAsStrings);
 
-        $records = iterator_to_array($this->repository->recordsAfter(null, 10), false);
+        $records = iterator_to_array($this->repository->recordsFrom(null, 10), false);
 
         self::assertEquals([$historyRecord], $records);
         self::assertSame(1, $records[0]->getPosition());
@@ -366,7 +366,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     {
         $this->repository->insert(self::historyRecord(position: 1));
 
-        iterator_to_array($this->repository->recordsAfter(null, 10), false);
+        iterator_to_array($this->repository->recordsFrom(null, 10), false);
 
         self::assertSame([], $this->entityManager->getUnitOfWork()->getIdentityMap());
     }
@@ -383,7 +383,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         $caught = null;
 
         try {
-            foreach ($this->repository->recordsAfter(null, 10) as $record) {
+            foreach ($this->repository->recordsFrom(null, 10) as $record) {
                 $read[] = $record->getPosition();
             }
         } catch (UnreadableRecordException $caught) {

@@ -104,6 +104,15 @@ final class VerifyChainCommandTest extends KernelTestCase
             ],
             'The history chain is broken at position 2: the record or its hash was altered. The records before it are intact.',
         ];
+        yield 'record repeated once the primary key is gone' => [
+            [
+                'CREATE TABLE without_primary_key AS SELECT * FROM baylox_workflow_history',
+                'DROP TABLE baylox_workflow_history',
+                'ALTER TABLE without_primary_key RENAME TO baylox_workflow_history',
+                'INSERT INTO baylox_workflow_history SELECT * FROM baylox_workflow_history WHERE position = 2',
+            ],
+            'The history chain is broken at position 2: the position appears more than once. The records before it are intact.',
+        ];
         yield 'unknown hash version' => [
             ['UPDATE baylox_workflow_history SET hash_version = 99 WHERE position = 4'],
             'The history chain is broken at position 4: no hasher is registered for the hash version of the record. The records before it are intact.',

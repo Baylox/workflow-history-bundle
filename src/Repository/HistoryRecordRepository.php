@@ -72,7 +72,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         return false !== $connection->fetchOne('SELECT 1 WHERE pg_try_advisory_xact_lock(?)', [crc32($this->getClassMetadata()->getTableName())]);
     }
 
-    public function recordsAfter(?int $position, int $limit): iterable
+    public function recordsFrom(?int $position, int $limit): iterable
     {
         $metadata = $this->getClassMetadata();
         $positionColumn = $metadata->getColumnName('position');
@@ -83,7 +83,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
             ->orderBy($positionColumn, 'ASC')
             ->setMaxResults($limit);
         if (null !== $position) {
-            $query->where($positionColumn.' > :position')->setParameter('position', $position);
+            $query->where($positionColumn.' >= :position')->setParameter('position', $position);
         }
         $rows = $query->fetchAllAssociative();
 
@@ -93,7 +93,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     }
 
     /**
-     * Builds the record from the entity mapping without the entity manager, so that reading a long chain neither fills its identity map nor detaches the application's entities.
+     * Bypasses the entity manager: a long chain must not fill its identity map.
      *
      * @param array<string, mixed> $row
      *

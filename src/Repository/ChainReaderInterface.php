@@ -10,13 +10,11 @@ use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 interface ChainReaderInterface
 {
     /**
-     * Reads at most $limit records, in order of position, starting after $position.
-     *
-     * @param int|null $position null to start at the lowest position, whatever it is, so that a record forged before the first position is read too
+     * @param int|null $position null to also read records forged before position 1
      *
      * @return iterable<HistoryRecord>
      *
-     * @throws UnreadableRecordException when a stored record cannot be turned back into a HistoryRecord; the records before it have been returned
+     * @throws UnreadableRecordException once the records before the unreadable one are returned
      */
-    public function recordsAfter(?int $position, int $limit): iterable;
+    public function recordsFrom(?int $position, int $limit): iterable;
 }
