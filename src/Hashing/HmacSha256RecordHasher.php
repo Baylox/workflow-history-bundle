@@ -10,9 +10,9 @@ use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 
 final readonly class HmacSha256RecordHasher implements RecordHasherInterface
 {
+    public const MINIMUM_KEY_BYTES = 32;
     private const VERSION = 1;
     private const GENESIS_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
-    private const MINIMUM_KEY_BYTES = 32;
 
     public function __construct(
         #[\SensitiveParameter] private string $key,
