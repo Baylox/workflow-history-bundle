@@ -109,7 +109,8 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         try {
             foreach ($metadata->fieldMappings as $field => $mapping) {
                 $value = $connection->convertToPHPValue($row[$mapping->columnName], $mapping->type);
-                if (\is_array($value) && !self::isListOfStrings($value)) {
+                $isUnexpectedNull = null === $value && true !== $mapping->nullable;
+                if ($isUnexpectedNull || (\is_array($value) && !self::isListOfStrings($value))) {
                     throw $this->unreadable($row);
                 }
                 $metadata->setFieldValue($historyRecord, $field, $value);

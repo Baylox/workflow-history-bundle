@@ -404,6 +404,8 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         yield 'JSON that is not a list' => ['"cart"'];
         yield 'list of lists' => ['[["cart"], "review"]'];
         yield 'list of numbers' => ['[1, 2]'];
+        yield 'JSON null' => ['null'];
+        yield 'empty string' => [''];
         yield 'JSON object' => ['{"place": "cart"}'];
     }
 

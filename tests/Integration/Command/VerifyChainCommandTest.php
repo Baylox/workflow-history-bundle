@@ -121,6 +121,10 @@ final class VerifyChainCommandTest extends KernelTestCase
             ["UPDATE baylox_workflow_history SET from_places = '[[\"cart\"]]' WHERE position = 3"],
             'The history chain is broken at position 3: the record cannot be read. The records before it are intact.',
         ];
+        yield 'places replaced by a JSON null' => [
+            ["UPDATE baylox_workflow_history SET from_places = 'null' WHERE position = 3"],
+            'The history chain is broken at position 3: the record cannot be read. The records before it are intact.',
+        ];
         yield 'unreadable record' => [
             ["UPDATE baylox_workflow_history SET to_places = '\"paid\"' WHERE position = 2"],
             'The history chain is broken at position 2: the record cannot be read. The records before it are intact.',
