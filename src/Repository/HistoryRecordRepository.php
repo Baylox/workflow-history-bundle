@@ -6,15 +6,17 @@ namespace Baylox\WorkflowHistoryBundle\Repository;
 
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
+use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Types\ConversionException;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
  * @extends ServiceEntityRepository<HistoryRecord>
  */
-final class HistoryRecordRepository extends ServiceEntityRepository implements HistoryRecordRepositoryInterface, ChainLockStoreInterface
+final class HistoryRecordRepository extends ServiceEntityRepository implements HistoryRecordRepositoryInterface, ChainLockStoreInterface, ChainReaderInterface
 {
     public function __construct(ManagerRegistry $registry)
     {
@@ -68,5 +70,75 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         }
 
         return false !== $connection->fetchOne('SELECT 1 WHERE pg_try_advisory_xact_lock(?)', [crc32($this->getClassMetadata()->getTableName())]);
+    }
+
+    public function recordsAfter(?int $position, int $limit): iterable
+    {
+        $metadata = $this->getClassMetadata();
+        $positionColumn = $metadata->getColumnName('position');
+
+        $query = $this->getEntityManager()->getConnection()->createQueryBuilder()
+            ->select(...$metadata->getColumnNames())
+            ->from($metadata->getTableName())
+            ->orderBy($positionColumn, 'ASC')
+            ->setMaxResults($limit);
+        if (null !== $position) {
+            $query->where($positionColumn.' > :position')->setParameter('position', $position);
+        }
+        $rows = $query->fetchAllAssociative();
+
+        foreach ($rows as $row) {
+            yield $this->hydrate($row);
+        }
+    }
+
+    /**
+     * Builds the record from the entity mapping without the entity manager, so that reading a long chain neither fills its identity map nor detaches the application's entities.
+     *
+     * @param array<string, mixed> $row
+     *
+     * @throws UnreadableRecordException
+     */
+    private function hydrate(array $row): HistoryRecord
+    {
+        $metadata = $this->getClassMetadata();
+        $connection = $this->getEntityManager()->getConnection();
+        $historyRecord = $metadata->newInstance();
+        \assert($historyRecord instanceof HistoryRecord);
+
+        try {
+            foreach ($metadata->fieldMappings as $field => $mapping) {
+                $value = $connection->convertToPHPValue($row[$mapping->columnName], $mapping->type);
+                if (\is_array($value) && !self::isListOfStrings($value)) {
+                    throw $this->unreadable($row);
+                }
+                $metadata->setFieldValue($historyRecord, $field, $value);
+            }
+        } catch (ConversionException|\TypeError $exception) {
+            throw $this->unreadable($row, $exception);
+        }
+
+        return $historyRecord;
+    }
+
+    /**
+     * The only arrays of a record are its lists of places, which the hasher sorts as strings.
+     *
+     * @param array<mixed> $value
+     */
+    private static function isListOfStrings(array $value): bool
+    {
+        return array_is_list($value) && $value === array_filter($value, \is_string(...));
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function unreadable(array $row, ?\Throwable $previous = null): UnreadableRecordException
+    {
+        /** @var int|numeric-string $position */
+        $position = $row[$this->getClassMetadata()->getColumnName('position')];
+
+        return new UnreadableRecordException((int) $position, $previous);
     }
 }
