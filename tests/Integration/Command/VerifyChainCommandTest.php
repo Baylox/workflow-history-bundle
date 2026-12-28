@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
@@ -45,9 +46,7 @@ final class VerifyChainCommandTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertStringContainsString('The history chain is intact. Records verified: 4.', self::flatten($tester->getDisplay()));
-        $lastHash = $this->connection->fetchOne('SELECT hash FROM baylox_workflow_history WHERE position = 4');
-        self::assertIsString($lastHash);
-        self::assertStringContainsString('Last position: 4 Last hash: '.$lastHash, self::flatten($tester->getDisplay()));
+        self::assertStringContainsString('Last position: 4 Last hash: '.$this->hashAt(4), self::flatten($tester->getDisplay()));
     }
 
     #[Test]
@@ -77,6 +76,46 @@ final class VerifyChainCommandTest extends KernelTestCase
         self::assertSame(VerifyChainCommand::CHAIN_BROKEN, $tester->getStatusCode());
         self::assertStringContainsString($expectedError, self::flatten($tester->getDisplay()));
         self::assertStringNotContainsString('Last hash', $tester->getDisplay());
+    }
+
+    #[Test]
+    public function chainThatGrewSinceTheExpectedHashPasses(): void
+    {
+        self::appendRecords(3);
+        $expectedHash = $this->hashAt(3);
+        self::appendRecords(2);
+
+        $tester = self::verifyChain(['--expected-hash' => $expectedHash]);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertStringContainsString('Records verified: 5.', self::flatten($tester->getDisplay()));
+    }
+
+    #[Test]
+    #[TestWith([0], 'deleted')]
+    #[TestWith([2], 'deleted then replaced')]
+    public function latestRecordsDeletedSinceTheExpectedHashAreDetected(int $replacements): void
+    {
+        self::appendRecords(4);
+        $expectedHash = $this->hashAt(4);
+        $this->connection->executeStatement('DELETE FROM baylox_workflow_history WHERE position >= 3');
+        self::appendRecords($replacements);
+
+        $tester = self::verifyChain(['--expected-hash' => $expectedHash]);
+
+        self::assertSame(VerifyChainCommand::CHAIN_BROKEN, $tester->getStatusCode());
+        self::assertStringContainsString('The history chain is broken: no record has the expected hash. Either its latest records were deleted or replaced, or this hash comes from another chain.', self::flatten($tester->getDisplay()));
+    }
+
+    #[Test]
+    #[TestWith([''], 'empty')]
+    #[TestWith(['e21b118d'], 'shortened')]
+    public function malformedExpectedHashIsRefused(string $expectedHash): void
+    {
+        $tester = self::verifyChain(['--expected-hash' => $expectedHash]);
+
+        self::assertSame(Command::INVALID, $tester->getStatusCode());
+        self::assertStringContainsString('The expected hash must be 64 lowercase hexadecimal characters.', self::flatten($tester->getDisplay()));
     }
 
     #[Test]
@@ -155,13 +194,24 @@ final class VerifyChainCommandTest extends KernelTestCase
         ];
     }
 
-    private static function verifyChain(): CommandTester
+    /**
+     * @param array<string, string> $options
+     */
+    private static function verifyChain(array $options = []): CommandTester
     {
         $application = new Application(self::$kernel ?? self::bootKernel());
         $tester = new CommandTester($application->find('workflow-history:verify'));
-        $tester->execute([], ['verbosity' => OutputInterface::VERBOSITY_NORMAL]);
+        $tester->execute($options, ['verbosity' => OutputInterface::VERBOSITY_NORMAL]);
 
         return $tester;
+    }
+
+    private function hashAt(int $position): string
+    {
+        $hash = $this->connection->fetchOne('SELECT hash FROM baylox_workflow_history WHERE position = ?', [$position]);
+        self::assertIsString($hash);
+
+        return $hash;
     }
 
     private static function appendRecords(int $count): void

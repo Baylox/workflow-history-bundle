@@ -32,10 +32,11 @@ final readonly class ChainVerifier implements ChainVerifierInterface
         $this->hashers = self::indexByVersion($hashers);
     }
 
-    public function verify(): VerificationResult
+    public function verify(?string $expectedHash = null): VerificationResult
     {
         $verified = 0;
         $previousHash = null;
+        $isExpectedHashMissing = null !== $expectedHash;
 
         try {
             foreach ($this->recordsInOrder() as $record) {
@@ -45,11 +46,18 @@ final readonly class ChainVerifier implements ChainVerifierInterface
                 }
                 $previousHash = $record->getHash();
                 ++$verified;
+                if ($previousHash === $expectedHash) {
+                    $isExpectedHashMissing = false;
+                }
             }
         } catch (UnreadableRecordException $exception) {
             $fault = $this->positionFault($exception->position, $verified + 1) ?? new ChainFault($exception->position, FaultReason::UnreadableRecord);
 
             return VerificationResult::broken($verified, $fault);
+        }
+
+        if ($isExpectedHashMissing) {
+            return VerificationResult::broken($verified, new ChainFault(null, FaultReason::MissingExpectedHash));
         }
 
         return VerificationResult::intact($verified, $previousHash);
