@@ -244,6 +244,7 @@ final class ChainVerifierTest extends TestCase
     }
 
     #[Test]
+    #[TestWith([1])]
     #[TestWith([2])]
     #[TestWith([4])]
     public function chainThatContainsTheExpectedHashIsIntact(int $position): void
@@ -274,6 +275,39 @@ final class ChainVerifierTest extends TestCase
         $result = (new ChainVerifier(self::reader($chain), [$this->hasher]))->verify(str_repeat('a', 64));
 
         self::assertEquals(VerificationResult::broken(1, new ChainFault(2, FaultReason::AlteredRecord)), $result);
+    }
+
+    #[Test]
+    public function missingExpectedHashDoesNotHideAnUnreadableRecord(): void
+    {
+        $reader = self::reader($this->chain(2), unreadablePosition: 3);
+
+        $result = (new ChainVerifier($reader, [$this->hasher]))->verify(str_repeat('a', 64));
+
+        self::assertEquals(VerificationResult::broken(2, new ChainFault(3, FaultReason::UnreadableRecord)), $result);
+    }
+
+    #[Test]
+    #[DataProvider('malformedHashes')]
+    public function malformedExpectedHashIsRejected(string $expectedHash): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The expected hash must be 64 lowercase hexadecimal characters.');
+
+        (new ChainVerifier(self::reader([]), [$this->hasher]))->verify($expectedHash);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function malformedHashes(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'one character short' => [str_repeat('a', 63)];
+        yield 'one character too long' => [str_repeat('a', 65)];
+        yield 'uppercase' => [str_repeat('A', 64)];
+        yield 'not hexadecimal' => [str_repeat('g', 64)];
+        yield 'followed by a line break' => [str_repeat('a', 64)."\n"];
     }
 
     #[Test]

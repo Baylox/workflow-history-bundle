@@ -34,6 +34,10 @@ final readonly class ChainVerifier implements ChainVerifierInterface
 
     public function verify(?string $expectedHash = null): VerificationResult
     {
+        if (null !== $expectedHash && 1 !== preg_match('/^[0-9a-f]{64}$/D', $expectedHash)) {
+            throw new InvalidArgumentException('The expected hash must be 64 lowercase hexadecimal characters.');
+        }
+
         $verified = 0;
         $previousHash = null;
         $isExpectedHashMissing = null !== $expectedHash;

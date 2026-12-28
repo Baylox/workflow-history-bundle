@@ -16,6 +16,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -119,6 +120,15 @@ final class VerifyChainCommandTest extends KernelTestCase
     }
 
     #[Test]
+    public function expectedHashOptionWithoutValueIsRefused(): void
+    {
+        $this->expectException(InvalidOptionException::class);
+        $this->expectExceptionMessage('The "--expected-hash" option requires a value.');
+
+        self::verifyChain(['--expected-hash' => null]);
+    }
+
+    #[Test]
     public function verificationThatCannotRunDoesNotExitAsABrokenChain(): void
     {
         $this->connection->executeStatement('DROP TABLE baylox_workflow_history');
@@ -195,7 +205,7 @@ final class VerifyChainCommandTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, string> $options
+     * @param array<string, string|null> $options
      */
     private static function verifyChain(array $options = []): CommandTester
     {
