@@ -8,6 +8,7 @@ enum FaultReason: string
 {
     case AlteredRecord = 'altered_record';
     case InvalidPosition = 'invalid_position';
+    case MissingExpectedHash = 'missing_expected_hash';
     case MissingRecord = 'missing_record';
     case RepeatedPosition = 'repeated_position';
     case UnknownHashVersion = 'unknown_hash_version';
@@ -18,6 +19,7 @@ enum FaultReason: string
         return match ($this) {
             self::AlteredRecord => 'the record or its hash was altered',
             self::InvalidPosition => 'the position is below 1',
+            self::MissingExpectedHash => 'no record has the expected hash',
             self::MissingRecord => 'the record is missing',
             self::RepeatedPosition => 'the position appears more than once',
             self::UnknownHashVersion => 'no hasher is registered for the hash version of the record',

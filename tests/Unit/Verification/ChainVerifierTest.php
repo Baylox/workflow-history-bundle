@@ -244,6 +244,39 @@ final class ChainVerifierTest extends TestCase
     }
 
     #[Test]
+    #[TestWith([2])]
+    #[TestWith([4])]
+    public function chainThatContainsTheExpectedHashIsIntact(int $position): void
+    {
+        $chain = $this->chain(4);
+
+        $result = (new ChainVerifier(self::reader($chain), [$this->hasher]))->verify($chain[$position - 1]->getHash());
+
+        self::assertEquals(VerificationResult::intact(4, $chain[3]->getHash()), $result);
+    }
+
+    #[Test]
+    #[TestWith([0])]
+    #[TestWith([3])]
+    public function missingExpectedHashIsReported(int $length): void
+    {
+        $result = (new ChainVerifier(self::reader($this->chain($length)), [$this->hasher]))->verify(str_repeat('a', 64));
+
+        self::assertEquals(VerificationResult::broken($length, new ChainFault(null, FaultReason::MissingExpectedHash)), $result);
+    }
+
+    #[Test]
+    public function expectedHashOfAnAlteredRecordDoesNotHideTheAlteration(): void
+    {
+        $chain = $this->chain(3);
+        $chain[1] = self::withHash($chain[1], str_repeat('a', 64));
+
+        $result = (new ChainVerifier(self::reader($chain), [$this->hasher]))->verify(str_repeat('a', 64));
+
+        self::assertEquals(VerificationResult::broken(1, new ChainFault(2, FaultReason::AlteredRecord)), $result);
+    }
+
+    #[Test]
     public function batchMustHoldMoreThanTheRecordAlreadyRead(): void
     {
         $this->expectException(InvalidArgumentException::class);

@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Baylox\WorkflowHistoryBundle\Command;
 
+use Baylox\WorkflowHistoryBundle\Verification\ChainFault;
 use Baylox\WorkflowHistoryBundle\Verification\ChainVerifierInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
@@ -27,7 +29,9 @@ final class VerifyChainCommand extends Command
 
     protected function configure(): void
     {
-        $this->setHelp(<<<'HELP'
+        $this
+            ->addOption('expected-hash', null, InputOption::VALUE_REQUIRED, 'Last hash printed by an earlier verification')
+            ->setHelp(<<<'HELP'
             The <info>%command.name%</info> command reads the whole history chain in order of position,
             recomputes the hash of every record and stops at the first faulty one:
             an altered record or hash, a missing, repeated or invalid position, an unknown hash version
@@ -37,14 +41,22 @@ final class VerifyChainCommand extends Command
             Any other code means that the verification could not be completed.
 
             The chain alone cannot tell that its latest records were deleted. To detect it, keep a copy
-            of the last position and hash elsewhere: that position must still hold the same hash.
+            of the last hash elsewhere and pass it to the next verification:
+
+              <info>%command.full_name% --expected-hash=...</info>
             HELP);
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $result = $this->verifier->verify();
+        $expectedHash = $input->getOption('expected-hash');
+        if (null !== $expectedHash && (!\is_string($expectedHash) || 1 !== preg_match('/^[0-9a-f]{64}$/D', $expectedHash))) {
+            $io->error('The expected hash must be 64 lowercase hexadecimal characters.');
+
+            return Command::INVALID;
+        }
+        $result = $this->verifier->verify($expectedHash);
 
         if (null === $result->fault) {
             $io->success('The history chain is intact. Records verified: '.$result->verifiedRecords.'.');
@@ -56,8 +68,17 @@ final class VerifyChainCommand extends Command
             return Command::SUCCESS;
         }
 
-        $io->error('The history chain is broken at position '.$result->fault->position.': '.$result->fault->reason->description().'. The records before it are intact.');
+        $io->error(self::describe($result->fault));
 
         return self::CHAIN_BROKEN;
+    }
+
+    private static function describe(ChainFault $fault): string
+    {
+        if (null === $fault->position) {
+            return 'The history chain is broken: '.$fault->reason->description().'. Either its latest records were deleted or replaced, or this hash comes from another chain.';
+        }
+
+        return 'The history chain is broken at position '.$fault->position.': '.$fault->reason->description().'. The records before it are intact.';
     }
 }
