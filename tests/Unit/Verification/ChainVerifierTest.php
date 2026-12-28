@@ -289,12 +289,15 @@ final class ChainVerifierTest extends TestCase
 
     #[Test]
     #[DataProvider('malformedHashes')]
-    public function malformedExpectedHashIsRejected(string $expectedHash): void
+    public function malformedExpectedHashIsRejectedBeforeTheChainIsRead(string $expectedHash): void
     {
+        $reader = $this->createMock(ChainReaderInterface::class);
+        $reader->expects(self::never())->method('recordsFrom');
+
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('The expected hash must be 64 lowercase hexadecimal characters.');
 
-        (new ChainVerifier(self::reader([]), [$this->hasher]))->verify($expectedHash);
+        (new ChainVerifier($reader, [$this->hasher]))->verify($expectedHash);
     }
 
     /**

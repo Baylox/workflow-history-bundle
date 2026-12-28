@@ -137,7 +137,7 @@ final class VerifyChainCommandTest extends KernelTestCase
 
         $exitCode = $application->run(new ArrayInput(['command' => VerifyChainCommand::NAME]), new NullOutput());
 
-        self::assertNotContains($exitCode, [Command::SUCCESS, VerifyChainCommand::CHAIN_BROKEN]);
+        self::assertNotContains($exitCode, [Command::SUCCESS, Command::INVALID, VerifyChainCommand::CHAIN_BROKEN]);
     }
 
     /**
