@@ -16,6 +16,8 @@ final class VerifyChainCommand extends Command
 {
     public const NAME = 'workflow-history:verify';
     public const DESCRIPTION = 'Verifies the hash chain of the workflow history';
+    /** EX_DATAERR of sysexits.h: 1 is also the exit code of an unexpected error. */
+    public const CHAIN_BROKEN = 65;
 
     public function __construct(
         private readonly ChainVerifierInterface $verifier,
@@ -31,10 +33,11 @@ final class VerifyChainCommand extends Command
             an altered record or hash, a missing, repeated or invalid position, an unknown hash version
             or a record that cannot be read.
 
-            It exits with a non-zero code when the chain is broken, so it can run in a scheduled job.
+            It exits with code 0 when the chain is intact and 65 when it is broken.
+            Any other code means that the verification could not be completed.
 
-            The chain alone cannot tell that its latest records were deleted:
-            keep a copy of the last hash elsewhere to detect it.
+            The chain alone cannot tell that its latest records were deleted. To detect it, keep a copy
+            of the last position and hash elsewhere: that position must still hold the same hash.
             HELP);
     }
 
@@ -45,12 +48,16 @@ final class VerifyChainCommand extends Command
 
         if (null === $result->fault) {
             $io->success('The history chain is intact. Records verified: '.$result->verifiedRecords.'.');
+            if (null !== $result->lastHash) {
+                $io->writeln('Last position: '.$result->verifiedRecords);
+                $io->writeln('Last hash: '.$result->lastHash);
+            }
 
             return Command::SUCCESS;
         }
 
         $io->error('The history chain is broken at position '.$result->fault->position.': '.$result->fault->reason->description().'. The records before it are intact.');
 
-        return Command::FAILURE;
+        return self::CHAIN_BROKEN;
     }
 }

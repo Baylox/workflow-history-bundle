@@ -52,7 +52,7 @@ final readonly class ChainVerifier implements ChainVerifierInterface
             return VerificationResult::broken($verified, $fault);
         }
 
-        return VerificationResult::intact($verified);
+        return VerificationResult::intact($verified, $previousHash);
     }
 
     /**

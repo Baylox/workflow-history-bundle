@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Tests\Integration\Command;
 
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppenderInterface;
+use Baylox\WorkflowHistoryBundle\Command\VerifyChainCommand;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -14,6 +15,8 @@ use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -42,6 +45,9 @@ final class VerifyChainCommandTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertStringContainsString('The history chain is intact. Records verified: 4.', self::flatten($tester->getDisplay()));
+        $lastHash = $this->connection->fetchOne('SELECT hash FROM baylox_workflow_history WHERE position = 4');
+        self::assertIsString($lastHash);
+        self::assertStringContainsString('Last position: 4 Last hash: '.$lastHash, self::flatten($tester->getDisplay()));
     }
 
     #[Test]
@@ -51,6 +57,7 @@ final class VerifyChainCommandTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertStringContainsString('The history chain is intact. Records verified: 0.', self::flatten($tester->getDisplay()));
+        self::assertStringNotContainsString('Last', $tester->getDisplay());
     }
 
     /**
@@ -67,8 +74,21 @@ final class VerifyChainCommandTest extends KernelTestCase
 
         $tester = self::verifyChain();
 
-        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(VerifyChainCommand::CHAIN_BROKEN, $tester->getStatusCode());
         self::assertStringContainsString($expectedError, self::flatten($tester->getDisplay()));
+        self::assertStringNotContainsString('Last hash', $tester->getDisplay());
+    }
+
+    #[Test]
+    public function verificationThatCannotRunDoesNotExitAsABrokenChain(): void
+    {
+        $this->connection->executeStatement('DROP TABLE baylox_workflow_history');
+        $application = new Application(self::$kernel ?? self::bootKernel());
+        $application->setAutoExit(false);
+
+        $exitCode = $application->run(new ArrayInput(['command' => VerifyChainCommand::NAME]), new NullOutput());
+
+        self::assertNotContains($exitCode, [Command::SUCCESS, VerifyChainCommand::CHAIN_BROKEN]);
     }
 
     /**

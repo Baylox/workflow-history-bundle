@@ -36,18 +36,19 @@ final class ChainVerifierTest extends TestCase
 
         $result = $verifier->verify();
 
-        self::assertEquals(VerificationResult::intact(0), $result);
+        self::assertEquals(VerificationResult::intact(0, null), $result);
         self::assertTrue($result->isIntact());
     }
 
     #[Test]
     public function chainOfValidRecordsIsIntact(): void
     {
-        $verifier = new ChainVerifier(self::reader($this->chain(5)), [$this->hasher]);
+        $chain = $this->chain(5);
+        $verifier = new ChainVerifier(self::reader($chain), [$this->hasher]);
 
         $result = $verifier->verify();
 
-        self::assertEquals(VerificationResult::intact(5), $result);
+        self::assertEquals(VerificationResult::intact(5, $chain[4]->getHash()), $result);
     }
 
     /**
@@ -58,12 +59,13 @@ final class ChainVerifierTest extends TestCase
     public function chainIsReadInBatchesUntilOneIsIncomplete(int $length, array $expectedReads): void
     {
         $reads = [];
-        $reader = self::reader($this->chain($length), $reads);
+        $chain = $this->chain($length);
+        $reader = self::reader($chain, $reads);
         $verifier = new ChainVerifier($reader, [$this->hasher], batchSize: 3);
 
         $result = $verifier->verify();
 
-        self::assertEquals(VerificationResult::intact($length), $result);
+        self::assertEquals(VerificationResult::intact($length, [] === $chain ? null : $chain[$length - 1]->getHash()), $result);
         self::assertSame($expectedReads, $reads);
     }
 
@@ -194,7 +196,7 @@ final class ChainVerifierTest extends TestCase
 
         $result = (new ChainVerifier(self::reader([...$first, $second]), [$this->hasher, $nextHasher]))->verify();
 
-        self::assertEquals(VerificationResult::intact(3), $result);
+        self::assertEquals(VerificationResult::intact(3, $second->getHash()), $result);
     }
 
     #[Test]
