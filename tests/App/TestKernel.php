@@ -45,7 +45,10 @@ final class TestKernel extends Kernel
         $container->extension('framework', ['test' => true]);
         $container->extension('doctrine', [
             'dbal' => ['url' => '%env(DATABASE_URL)%'],
-            'orm' => ['mappings' => ['Tests' => ['type' => 'attribute', 'dir' => __DIR__.'/Entity', 'prefix' => __NAMESPACE__.'\Entity', 'is_bundle' => false]]],
+            'orm' => ['mappings' => [
+                'Entity' => ['type' => 'attribute', 'dir' => __DIR__.'/Entity', 'prefix' => __NAMESPACE__.'\Entity', 'is_bundle' => false],
+                'Embeddable' => ['type' => 'xml', 'dir' => __DIR__.'/Embeddable', 'prefix' => __NAMESPACE__.'\Embeddable', 'is_bundle' => false],
+            ]],
         ]);
         $container->extension('baylox_workflow_history', ['secret' => '%env(WORKFLOW_HISTORY_TEST_SECRET)%']);
         $container->services()->alias('test.baylox_workflow_history.chain_appender', 'baylox_workflow_history.chain_appender')->public();

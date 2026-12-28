@@ -7,6 +7,7 @@ namespace Baylox\WorkflowHistoryBundle\Tests\Integration\Subject;
 use Baylox\WorkflowHistoryBundle\Exception\ExceptionInterface;
 use Baylox\WorkflowHistoryBundle\Exception\UnidentifiableSubjectException;
 use Baylox\WorkflowHistoryBundle\Subject\SubjectIdentifierInterface;
+use Baylox\WorkflowHistoryBundle\Tests\App\Embeddable\EmbeddableSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\AssignedIdSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\AssociationIdSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\CompositeIdSubject;
@@ -105,6 +106,7 @@ final class SubjectIdentifierTest extends KernelTestCase
     {
         yield 'object that is not an entity' => [new \stdClass(), 'The subject of class "stdClass" cannot be identified: it is not a Doctrine entity.'];
         yield 'mapped superclass' => [new MappedSuperclassSubject(), 'The subject of class "'.MappedSuperclassSubject::class.'" cannot be identified: it is not a Doctrine entity.'];
+        yield 'embeddable mapped in XML' => [new EmbeddableSubject(), 'The subject of class "'.EmbeddableSubject::class.'" cannot be identified: it is not a Doctrine entity.'];
         yield 'new entity without id' => [new GeneratedIdSubject(), 'The subject of class "'.GeneratedIdSubject::class.'" cannot be identified: it has no identifier yet, flush it before applying the transition.'];
         yield 'composite key' => [new CompositeIdSubject(), 'The subject of class "'.CompositeIdSubject::class.'" cannot be identified: its identifier is composite.'];
         yield 'id held by an association' => [new AssociationIdSubject(new GeneratedIdSubject()), 'The subject of class "'.AssociationIdSubject::class.'" cannot be identified: its identifier is an association.'];
