@@ -17,6 +17,16 @@ A Symfony bundle that automatically records every `symfony/workflow` transition 
 
 ## Usage
 
+### Verifying the chain
+
+```console
+$ php bin/console workflow-history:verify
+```
+
+The command reads the whole chain in order of position, in batches, and recomputes the hash of every record. It exits with code 0 when the chain is intact. Otherwise it names the first faulty position and why (altered record or hash, missing record, repeated position or position below 1, unknown hash version, unreadable record), and exits with code 65. Any other code means that the verification could not be completed, so a scheduled job can tell a broken chain from a failure.
+
+The chain alone cannot reveal that its latest records were deleted. To detect it, keep a copy of the last position and hash, printed when the chain is intact, outside the database: that position must still hold the same hash.
+
 ## License
 
 Released under the [MIT License](LICENSE).

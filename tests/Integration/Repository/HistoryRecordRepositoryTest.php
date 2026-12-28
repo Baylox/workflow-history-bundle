@@ -7,10 +7,12 @@ namespace Baylox\WorkflowHistoryBundle\Tests\Integration\Repository;
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
 use Baylox\WorkflowHistoryBundle\Exception\ExceptionInterface;
+use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DeadlockException;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\NotNullConstraintViolationException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -20,11 +22,15 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpKernel\KernelInterface;
 
 final class HistoryRecordRepositoryTest extends KernelTestCase
 {
+    /** SQLSTATE of PostgreSQL. */
+    private const INVALID_TEXT_REPRESENTATION = '22P02';
+
     private EntityManagerInterface $entityManager;
     private HistoryRecordRepository $repository;
     private ?KernelInterface $otherKernel = null;
@@ -305,6 +311,157 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     {
         yield 'commit' => [static fn (Connection $connection) => $connection->commit()];
         yield 'rollback' => [static fn (Connection $connection) => $connection->rollBack()];
+    }
+
+    #[Test]
+    public function recordsFromAPositionAreReadInOrderUpToTheLimit(): void
+    {
+        foreach ([4, 2, 5, 1, 3] as $position) {
+            $this->repository->insert(self::historyRecord(position: $position, hash: str_repeat((string) $position, 64)));
+        }
+
+        $records = iterator_to_array($this->repository->recordsFrom(2, 3), false);
+
+        self::assertEquals([
+            self::historyRecord(position: 2, hash: str_repeat('2', 64)),
+            self::historyRecord(position: 3, hash: str_repeat('3', 64)),
+            self::historyRecord(position: 4, hash: str_repeat('4', 64)),
+        ], $records);
+    }
+
+    #[Test]
+    public function firstBatchStartsAtTheLowestPositionWhateverItIs(): void
+    {
+        foreach ([1, -3, 0, 2] as $position) {
+            $this->repository->insert(self::historyRecord(position: $position));
+        }
+
+        $positions = array_map(static fn (HistoryRecord $record): int => $record->getPosition(), iterator_to_array($this->repository->recordsFrom(null, 3), false));
+
+        self::assertSame([-3, 0, 1], $positions);
+    }
+
+    #[Test]
+    public function nothingIsReadPastTheLastPosition(): void
+    {
+        $this->repository->insert(self::historyRecord(position: 1));
+
+        $records = iterator_to_array($this->repository->recordsFrom(2, 10), false);
+
+        self::assertSame([], $records);
+    }
+
+    #[Test]
+    #[DataProvider('fetchModes')]
+    public function readRecordIsTheOneThatWasInserted(bool $valuesFetchedAsStrings): void
+    {
+        $historyRecord = self::historyRecord(position: 1);
+        $this->repository->insert($historyRecord);
+        self::fetchValuesAsStrings($this->entityManager->getConnection(), $valuesFetchedAsStrings);
+
+        $records = iterator_to_array($this->repository->recordsFrom(null, 10), false);
+
+        self::assertEquals([$historyRecord], $records);
+        self::assertSame(1, $records[0]->getPosition());
+    }
+
+    #[Test]
+    #[TestWith([null])]
+    #[TestWith([''])]
+    public function optionalTextIsReadBackExactly(?string $text): void
+    {
+        $record = new TransitionRecord(
+            workflowName: 'order',
+            subjectClass: 'App\Entity\Order',
+            subjectId: '42',
+            transitionName: 'pay',
+            from: ['cart'],
+            to: ['paid'],
+            actor: $text,
+            occurredAt: new \DateTimeImmutable('2026-01-15T10:30:00+00:00'),
+            comment: $text,
+        );
+        $this->repository->insert(new HistoryRecord(1, $record, str_repeat('ab', 32), 1));
+
+        [$read] = iterator_to_array($this->repository->recordsFrom(null, 10), false);
+
+        self::assertSame($text, $read->toTransitionRecord()->actor);
+        self::assertSame($text, $read->toTransitionRecord()->comment);
+    }
+
+    #[Test]
+    #[DataProvider('fetchModes')]
+    public function unreadableRecordIsReportedWhateverTheFetchMode(bool $valuesFetchedAsStrings): void
+    {
+        $this->repository->insert(self::historyRecord(position: 1));
+        $this->corruptFromPlacesOfPosition(1, '"cart"');
+        self::fetchValuesAsStrings($this->entityManager->getConnection(), $valuesFetchedAsStrings);
+
+        $this->expectException(UnreadableRecordException::class);
+        $this->expectExceptionMessage('The record at position 1 of the history chain cannot be read.');
+
+        iterator_to_array($this->repository->recordsFrom(null, 10), false);
+    }
+
+    #[Test]
+    public function readingDoesNotLoadTheRecordsIntoTheEntityManager(): void
+    {
+        $this->repository->insert(self::historyRecord(position: 1));
+
+        iterator_to_array($this->repository->recordsFrom(null, 10), false);
+
+        self::assertSame([], $this->entityManager->getUnitOfWork()->getIdentityMap());
+    }
+
+    #[Test]
+    #[DataProvider('unreadableValues')]
+    public function unreadableRecordIsReportedAfterTheRecordsBeforeIt(string $fromPlaces): void
+    {
+        $this->repository->insert(self::historyRecord(position: 1));
+        $this->repository->insert(self::historyRecord(position: 2));
+        $this->repository->insert(self::historyRecord(position: 3));
+        $this->corruptFromPlacesOfPosition(2, $fromPlaces);
+        $read = [];
+        $caught = null;
+
+        try {
+            foreach ($this->repository->recordsFrom(null, 10) as $record) {
+                $read[] = $record->getPosition();
+            }
+        } catch (UnreadableRecordException $caught) {
+        }
+
+        self::assertSame([1], $read);
+        self::assertInstanceOf(ExceptionInterface::class, $caught);
+        self::assertSame(2, $caught->position);
+        self::assertSame('The record at position 2 of the history chain cannot be read.', $caught->getMessage());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unreadableValues(): iterable
+    {
+        yield 'invalid JSON' => ['not json'];
+        yield 'JSON that is not a list' => ['"cart"'];
+        yield 'list of lists' => ['[["cart"], "review"]'];
+        yield 'list of numbers' => ['[1, 2]'];
+        yield 'list mixing strings and numbers' => ['["cart", 1]'];
+        yield 'JSON null' => ['null'];
+        yield 'empty string' => [''];
+        yield 'JSON object' => ['{"place": "cart"}'];
+    }
+
+    private function corruptFromPlacesOfPosition(int $position, string $fromPlaces): void
+    {
+        try {
+            $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET from_places = ? WHERE position = ?', [$fromPlaces, $position]);
+        } catch (DriverException $exception) {
+            if (self::INVALID_TEXT_REPRESENTATION !== $exception->getSQLState()) {
+                throw $exception;
+            }
+            self::markTestSkipped('The database refuses this value itself: '.$exception->getMessage());
+        }
     }
 
     private function raceWithAWriterThatReadTheChainBeforeWaiting(string $isolationLevel): ?\Throwable

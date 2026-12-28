@@ -6,8 +6,10 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppender;
 use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
+use Baylox\WorkflowHistoryBundle\Command\VerifyChainCommand;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
+use Baylox\WorkflowHistoryBundle\Verification\ChainVerifier;
 use Symfony\Component\Clock\Clock;
 
 return static function (ContainerConfigurator $container): void {
@@ -37,5 +39,17 @@ return static function (ContainerConfigurator $container): void {
                 service('baylox_workflow_history.repository'),
                 service('baylox_workflow_history.hasher'),
                 service('baylox_workflow_history.chain_lock'),
-            ]);
+            ])
+
+        ->set('baylox_workflow_history.chain_verifier', ChainVerifier::class)
+            ->args([
+                service('baylox_workflow_history.repository'),
+                [service('baylox_workflow_history.hasher')],
+            ])
+
+        ->set('baylox_workflow_history.command.verify', VerifyChainCommand::class)
+            ->args([
+                service('baylox_workflow_history.chain_verifier'),
+            ])
+            ->tag('console.command', ['command' => VerifyChainCommand::NAME, 'description' => VerifyChainCommand::DESCRIPTION]);
 };
