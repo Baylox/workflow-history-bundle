@@ -9,6 +9,7 @@ use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
 use Baylox\WorkflowHistoryBundle\Command\VerifyChainCommand;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
+use Baylox\WorkflowHistoryBundle\Subject\SubjectIdentifier;
 use Baylox\WorkflowHistoryBundle\Verification\ChainVerifier;
 use Symfony\Component\Clock\Clock;
 
@@ -51,5 +52,10 @@ return static function (ContainerConfigurator $container): void {
             ->args([
                 service('baylox_workflow_history.chain_verifier'),
             ])
-            ->tag('console.command', ['command' => VerifyChainCommand::NAME, 'description' => VerifyChainCommand::DESCRIPTION]);
+            ->tag('console.command', ['command' => VerifyChainCommand::NAME, 'description' => VerifyChainCommand::DESCRIPTION])
+
+        ->set('baylox_workflow_history.subject_identifier', SubjectIdentifier::class)
+            ->args([
+                service('doctrine'),
+            ]);
 };
