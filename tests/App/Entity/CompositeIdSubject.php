@@ -9,11 +9,13 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity]
 class CompositeIdSubject
 {
-    #[ORM\Id]
-    #[ORM\Column]
-    public int $tenant = 1;
-
-    #[ORM\Id]
-    #[ORM\Column]
-    public int $number = 1;
+    public function __construct(
+        #[ORM\Id]
+        #[ORM\Column]
+        public readonly int $tenant,
+        #[ORM\Id]
+        #[ORM\Column]
+        public readonly int $number,
+    ) {
+    }
 }

@@ -12,7 +12,7 @@ class AssociationIdSubject
     public function __construct(
         #[ORM\Id]
         #[ORM\OneToOne]
-        public GeneratedIdSubject $owner,
+        public readonly GeneratedIdSubject $owner,
     ) {
     }
 }

@@ -13,4 +13,7 @@ class GeneratedIdSubject
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
     #[ORM\Column]
     public ?int $id = null;
+
+    #[ORM\Column]
+    public string $name = '';
 }

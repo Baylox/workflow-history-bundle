@@ -4,6 +4,6 @@ declare(strict_types=1);
 
 namespace Baylox\WorkflowHistoryBundle\Tests\App\Embeddable;
 
-final class EmbeddableSubject
+final readonly class EmbeddableSubject
 {
 }

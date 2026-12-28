@@ -46,6 +46,10 @@ final readonly class SubjectIdentifier implements SubjectIdentifierInterface
         if ($metadata->containsForeignIdentifier) {
             throw new UnidentifiableSubjectException($metadata->getName(), 'its identifier is an association');
         }
+        // Doctrine reads an enum identifier as its backing value, which would pass for a plain scalar below.
+        if (null !== $metadata->getFieldMapping($metadata->getSingleIdentifierFieldName())->enumType) {
+            throw new UnidentifiableSubjectException($metadata->getName(), 'its identifier is an enum');
+        }
         $values = $metadata->getIdentifierValues($subject);
         if ([] === $values) {
             throw new UnidentifiableSubjectException($metadata->getName(), 'it has no identifier yet, flush it before applying the transition');
