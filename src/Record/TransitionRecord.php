@@ -30,8 +30,6 @@ final readonly class TransitionRecord
     }
 
     /**
-     * An appended record is never corrected: invalid places would leave the chain unverifiable for good.
-     *
      * @param array<mixed> $places
      */
     private static function assertListOfStrings(string $field, array $places): void

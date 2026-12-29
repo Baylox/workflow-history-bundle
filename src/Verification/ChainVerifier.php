@@ -68,8 +68,6 @@ final readonly class ChainVerifier implements ChainVerifierInterface
     }
 
     /**
-     * Each batch starts again at the last position read, otherwise a position repeated across two batches would be missed.
-     *
      * @return \Generator<HistoryRecord>
      */
     private function recordsInOrder(): \Generator

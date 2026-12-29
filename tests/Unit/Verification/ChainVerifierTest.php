@@ -348,8 +348,6 @@ final class ChainVerifierTest extends TestCase
     }
 
     /**
-     * Serves the records in the order given, as the repository serves them in order of position.
-     *
      * @param array<int, HistoryRecord>  $records
      * @param list<array{int|null, int}> $reads
      */
