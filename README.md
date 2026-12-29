@@ -49,7 +49,7 @@ REVOKE ALL ON baylox_workflow_history FROM app;
 GRANT SELECT, INSERT ON baylox_workflow_history TO app;
 ```
 
-With these two rights only, the account can append to the chain and verify it, but `UPDATE`, `DELETE` and `TRUNCATE` are refused. The table must belong to another role, the one that runs the migrations: the owner of a table can always grant itself the other rights again. For the same reason, the account must be neither a superuser nor a member of that role. The account needs no right on a sequence, because the bundle computes the positions itself, and none for the lock of the chain.
+With these two rights only, the account can append to the chain and verify it, but `UPDATE`, `DELETE` and `TRUNCATE` are refused. The table must belong to another role, the one that runs the migrations: the owner of a table can always grant itself the other rights again. For the same reason, the account must be neither a superuser nor a member of that role. It must not own the schema of the table either, because the owner of a schema can drop its tables: for the `public` schema, that is by default the owner of the database since PostgreSQL 15. The account needs no right on a sequence, because the bundle computes the positions itself, and none for the lock of the chain.
 
 ## Configuration
 
@@ -77,7 +77,7 @@ $ php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
 
 Keep it out of the configuration file: pass it through an environment variable, as above, or through a Symfony secret (`php bin/console secrets:set WORKFLOW_HISTORY_SECRET`).
 
-Never change the key. Every record is signed with it and the bundle knows a single key: with another one, the verification reports the existing chain as altered from position 1. For the same reason, do not reuse `APP_SECRET`, which Symfony advises to change from time to time.
+Never change the key. Every record is signed with it and the bundle knows a single key: with another one, the verification reports the existing chain as altered from position 1. For the same reason, do not reuse `APP_SECRET`: Symfony uses it for its own needs, such as remember-me cookies and signed URIs, and changing it for them would break the chain.
 
 ### Lock
 
