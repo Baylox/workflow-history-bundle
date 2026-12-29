@@ -53,6 +53,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     protected function tearDown(): void
     {
         $this->otherKernel?->shutdown();
+        $this->entityManager->getConnection()->executeStatement('DROP TABLE IF EXISTS baylox_workflow_history');
 
         parent::tearDown();
     }
@@ -342,6 +343,48 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     }
 
     #[Test]
+    #[TestWith([2, false], 'batch shorter than the chain')]
+    #[TestWith([3, false], 'batch as long as the chain')]
+    #[TestWith([10, false], 'batch longer than the chain')]
+    #[TestWith([2, true], 'values fetched as strings')]
+    public function recordWithoutAPositionIsReportedBeforeAnyOtherIsRead(int $limit, bool $valuesFetchedAsStrings): void
+    {
+        foreach ([1, 2, 3] as $position) {
+            $this->repository->insert(self::historyRecord(position: $position));
+        }
+        $this->recreateTableFrom('SELECT * FROM baylox_workflow_history');
+        $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET position = NULL WHERE position = 3');
+        self::fetchValuesAsStrings($this->entityManager->getConnection(), $valuesFetchedAsStrings);
+        $read = [];
+        $caught = null;
+
+        try {
+            foreach ($this->repository->recordsFrom(null, $limit) as $record) {
+                $read[] = $record->getPosition();
+            }
+        } catch (UnreadableRecordException $caught) {
+        }
+
+        self::assertSame([], $read);
+        self::assertInstanceOf(ExceptionInterface::class, $caught);
+        self::assertSame(0, $caught->position);
+        self::assertSame('The record at position 0 of the history chain cannot be read.', $caught->getMessage());
+    }
+
+    #[Test]
+    public function nextBatchIsReadFromAPositionColumnWithoutADeclaredType(): void
+    {
+        foreach ([1, 2, 3] as $position) {
+            $this->repository->insert(self::historyRecord(position: $position));
+        }
+        $this->recreateTableFrom('SELECT workflow_name, subject_class, subject_id, transition_name, from_places, to_places, actor, occurred_at, comment, hash, hash_version, +position AS position FROM baylox_workflow_history');
+
+        $positions = array_map(static fn (HistoryRecord $record): int => $record->getPosition(), iterator_to_array($this->repository->recordsFrom(2, 10), false));
+
+        self::assertSame([2, 3], $positions);
+    }
+
+    #[Test]
     public function nothingIsReadPastTheLastPosition(): void
     {
         $this->repository->insert(self::historyRecord(position: 1));
@@ -450,6 +493,17 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         yield 'JSON null' => ['null'];
         yield 'empty string' => [''];
         yield 'JSON object' => ['{"place": "cart"}'];
+    }
+
+    /**
+     * The copy has neither the primary key nor the NOT NULL constraints of the table.
+     */
+    private function recreateTableFrom(string $select): void
+    {
+        $connection = $this->entityManager->getConnection();
+        $connection->executeStatement('CREATE TABLE recreated AS '.$select);
+        $connection->executeStatement('DROP TABLE baylox_workflow_history');
+        $connection->executeStatement('ALTER TABLE recreated RENAME TO baylox_workflow_history');
     }
 
     private function corruptFromPlacesOfPosition(int $position, string $fromPlaces): void

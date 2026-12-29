@@ -9,6 +9,7 @@ use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
 use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\ConversionException;
 use Doctrine\Persistence\ManagerRegistry;
@@ -82,13 +83,36 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
             ->from($metadata->getTableName())
             ->orderBy($positionColumn, 'ASC')
             ->setMaxResults($limit);
-        if (null !== $position) {
-            $query->where($positionColumn.' >= :position')->setParameter('position', $position);
+        if (null === $position) {
+            $this->rejectRecordWithoutPosition();
+        } else {
+            // Bound as text, it would be greater than every integer of a SQLite column recreated without a type: the batch would be empty.
+            $query->where($positionColumn.' >= :position')->setParameter('position', $position, ParameterType::INTEGER);
         }
         $rows = $query->fetchAllAssociative();
 
         foreach ($rows as $row) {
             yield $this->hydrate($row);
+        }
+    }
+
+    /**
+     * A null position sorts first or last depending on the platform: read in order, such a record could stay past the last batch.
+     *
+     * @throws UnreadableRecordException
+     */
+    private function rejectRecordWithoutPosition(): void
+    {
+        $metadata = $this->getClassMetadata();
+
+        $found = $this->getEntityManager()->getConnection()->createQueryBuilder()
+            ->select('1')
+            ->from($metadata->getTableName())
+            ->where($metadata->getColumnName('position').' IS NULL')
+            ->setMaxResults(1)
+            ->fetchOne();
+        if (false !== $found) {
+            throw new UnreadableRecordException(0);
         }
     }
 
