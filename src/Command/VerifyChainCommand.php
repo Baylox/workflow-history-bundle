@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Baylox\WorkflowHistoryBundle\Command;
 
+use Baylox\WorkflowHistoryBundle\Exception\InvalidArgumentException;
 use Baylox\WorkflowHistoryBundle\Verification\ChainFault;
 use Baylox\WorkflowHistoryBundle\Verification\ChainVerifierInterface;
+use Baylox\WorkflowHistoryBundle\Verification\FaultReason;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -44,6 +46,8 @@ final class VerifyChainCommand extends Command
             of the last hash elsewhere and pass it to the next verification:
 
               <info>%command.full_name% --expected-hash=...</info>
+
+            Records added and deleted between two verifications remain undetected.
             HELP);
     }
 
@@ -51,12 +55,15 @@ final class VerifyChainCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
         $expectedHash = $input->getOption('expected-hash');
-        if (null !== $expectedHash && (!\is_string($expectedHash) || 1 !== preg_match('/^[0-9a-f]{64}$/D', $expectedHash))) {
-            $io->error('The expected hash must be 64 lowercase hexadecimal characters.');
+        \assert(null === $expectedHash || \is_string($expectedHash));
+
+        try {
+            $result = $this->verifier->verify($expectedHash);
+        } catch (InvalidArgumentException $exception) {
+            $io->error($exception->getMessage());
 
             return Command::INVALID;
         }
-        $result = $this->verifier->verify($expectedHash);
 
         if (null === $result->fault) {
             $io->success('The history chain is intact. Records verified: '.$result->verifiedRecords.'.');
@@ -75,10 +82,11 @@ final class VerifyChainCommand extends Command
 
     private static function describe(ChainFault $fault): string
     {
-        if (null === $fault->position) {
-            return 'The history chain is broken: '.$fault->reason->description().'. Either its latest records were deleted or replaced, or this hash comes from another chain.';
-        }
+        $position = null === $fault->position ? '' : ' at position '.$fault->position;
+        $consequence = FaultReason::MissingExpectedHash === $fault->reason
+            ? 'Either its latest records were deleted or replaced, or this hash comes from another chain.'
+            : 'The records before it are intact.';
 
-        return 'The history chain is broken at position '.$fault->position.': '.$fault->reason->description().'. The records before it are intact.';
+        return 'The history chain is broken'.$position.': '.$fault->reason->description().'. '.$consequence;
     }
 }
