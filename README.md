@@ -85,9 +85,11 @@ On PostgreSQL, a writer locks the chain until the end of its transaction. Meanwh
 
 A duration read from the environment needs the `int:` processor, for instance `'%env(int:WORKFLOW_HISTORY_LOCK_TIMEOUT)%'`. Without it, the container is not built: `Expected "int", but got "string"`.
 
+With `symfony/config` 7.4.0 to 7.4.8 or 8.0.0 to 8.0.8, `retry_delay` cannot be read from the environment, even with `int:`: whatever the value of the variable, the container is not built (`The value 0 is too small for path "baylox_workflow_history.lock.retry_delay"`).
+
 ### Values checked late
 
-The length of the key and a duration read from the environment are not checked when the container is built. A key that is too short, or such a duration below its minimum, is only refused, with an `InvalidArgumentException` of the bundle, when a record is appended or, for the key, when the chain is verified.
+The length of the key and the value of a duration read from the environment are not checked when the container is built. A key that is too short, or such a duration below its minimum, is only refused, with an `InvalidArgumentException` of the bundle, when a record is appended or, for the key, when the chain is verified.
 
 ## Usage
 
@@ -121,7 +123,7 @@ The chain is then also reported as broken when no record has this hash. Records 
 - On PostgreSQL, the session is idle in transaction between two attempts: an `idle_in_transaction_session_timeout` shorter than `lock.retry_delay` closes the connection during the wait.
 - A waiting writer sends one query per attempt: about 500 with the default values (5000 ms, every 10 ms), and as many for each other waiting writer. A larger `retry_delay` sends fewer queries, but notices later that the chain is free.
 - The wait follows the global clock of `symfony/clock`. When the tests of the application freeze the time with a `MockClock`, the attempts follow one another without any pause, then `ChainLockedException` is thrown. This is fine in unit tests, and surprising in a concurrency test on PostgreSQL.
-- As described above, the installation stops at `cache:clear` until `secret` is configured, and a duration read from the environment needs `int:` and is checked late.
+- As described above, the installation stops at `cache:clear` until `secret` is configured, and a duration read from the environment needs `int:`, is checked late and, for `retry_delay`, is refused by the oldest versions of `symfony/config`.
 
 ### Other platforms
 
@@ -130,12 +132,12 @@ The chain is then also reported as broken when no record has this hash. Records 
 
 ### Transaction isolation
 
-On PostgreSQL, the chain must be written under `READ COMMITTED`, the default level: a writer that has just locked the chain must see the record committed by the previous writer. The bundle does not set the level: it uses the one of the connection. Under a stricter level, the first statement of the transaction fixes what it sees, and an attempt to lock the chain is one: a writer that had to wait does not see the record committed meanwhile:
+On PostgreSQL, the chain must be written under `READ COMMITTED`, the default level: a writer that has just locked the chain must see the record committed by the previous writer. The bundle does not set the level: it uses the one of the transaction in which the record is appended, which is the transaction of the application when one is already open. Under a stricter level, the first statement of that transaction, whatever it is, fixes what the transaction sees. When another writer appends between this statement and the append, the append fails, whether the writer had to wait for the chain or not:
 
 - under `REPEATABLE READ`, it fails with a `ChainConflictException`;
-- under `SERIALIZABLE`, PostgreSQL reports a serialization failure, which the bundle leaves as Doctrine DBAL throws it: a `Doctrine\DBAL\Exception\DeadlockException`.
+- under `SERIALIZABLE`, it fails the same way or with the serialization failure of PostgreSQL, which the bundle leaves as Doctrine DBAL throws it: a `Doctrine\DBAL\Exception\DeadlockException`.
 
-In both cases, replay the whole transaction. Two tests of `tests/Integration/Repository/HistoryRecordRepositoryTest.php` cover these cases: `writerThatWaitedUnderRepeatableReadIsToldWhyItsInsertFailed` and `serializationFailureIsLeftForTheApplicationToRetry`.
+In both cases, replay the whole transaction. Two tests of `tests/Integration/Repository/HistoryRecordRepositoryTest.php` cover a writer that had to wait: `writerThatWaitedUnderRepeatableReadIsToldWhyItsInsertFailed` and `serializationFailureIsLeftForTheApplicationToRetry`.
 
 ## Contributing
 
