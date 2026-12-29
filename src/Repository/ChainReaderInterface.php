@@ -15,6 +15,7 @@ interface ChainReaderInterface
      * @return iterable<HistoryRecord>
      *
      * @throws UnreadableRecordException once the records before the unreadable one are returned
+     * @throws UnreadableRecordException before any record, when $position is null, if a record of the chain has no position
      */
     public function recordsFrom(?int $position, int $limit): iterable;
 }
