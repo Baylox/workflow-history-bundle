@@ -45,10 +45,13 @@ final class TestKernel extends Kernel
         $container->extension('framework', ['test' => true]);
         $container->extension('doctrine', [
             'dbal' => ['url' => '%env(DATABASE_URL)%'],
-            'orm' => [],
+            'orm' => ['mappings' => [
+                'Entity' => ['type' => 'attribute', 'dir' => __DIR__.'/Entity', 'prefix' => __NAMESPACE__.'\Entity', 'is_bundle' => false],
+            ]],
         ]);
         $container->extension('baylox_workflow_history', ['secret' => '%env(WORKFLOW_HISTORY_TEST_SECRET)%']);
         $container->services()->alias('test.baylox_workflow_history.chain_appender', 'baylox_workflow_history.chain_appender')->public();
+        $container->services()->alias('test.baylox_workflow_history.subject_identifier', 'baylox_workflow_history.subject_identifier')->public();
     }
 
     private function getVarDir(): string
