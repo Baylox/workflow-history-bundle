@@ -47,7 +47,7 @@ final class VerifyChainCommand extends Command
 
               <info>%command.full_name% --expected-hash=...</info>
 
-            Records added and deleted between two verifications remain undetected.
+            Records added and deleted, or altered and restored, between two verifications remain undetected.
             HELP);
     }
 
