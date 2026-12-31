@@ -12,7 +12,7 @@ interface ChainReaderInterface
     /**
      * @template T
      *
-     * @param \Closure(iterable<HistoryRecord>): T $operation receives the whole table in order of position, as it was when the reading started, to be iterated once, before it returns
+     * @param \Closure(iterable<HistoryRecord>): T $operation receives the whole table in order of position, as it was when the reading started, to be iterated once, before it returns, without any other query on the same connection
      *
      * @return T
      *

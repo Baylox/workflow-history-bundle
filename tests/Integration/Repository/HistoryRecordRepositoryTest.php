@@ -16,6 +16,7 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\NotNullConstraintViolationException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -27,8 +28,8 @@ use Symfony\Component\HttpKernel\KernelInterface;
 
 final class HistoryRecordRepositoryTest extends KernelTestCase
 {
-    /** SQLSTATE of PostgreSQL. */
-    private const INVALID_TEXT_REPRESENTATION = '22P02';
+    /** SQLSTATE of PostgreSQL, MySQL and MariaDB. */
+    private const INVALID_JSON = ['22P02', '22032', '23000'];
 
     private EntityManagerInterface $entityManager;
     private HistoryRecordRepository $repository;
@@ -441,7 +442,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     public function failureOfTheDatabaseIsNotTakenForTheEndOfTheChain(): void
     {
         $connection = $this->entityManager->getConnection();
-        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform || $connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
             self::markTestSkipped('Only run on SQLite.');
         }
         $this->insertRecords(3);
@@ -471,8 +472,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     public function recordWithoutAPositionIsReported(): void
     {
         $this->insertRecords(3);
-        $this->recreateTableFrom('SELECT * FROM baylox_workflow_history');
-        $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET position = NULL WHERE position = 3');
+        $this->recreateTableFrom('SELECT '.self::columnsWith('position', 'NULLIF(position, 3)').' FROM baylox_workflow_history');
 
         $this->expectException(UnreadableRecordException::class);
         $this->expectExceptionMessage('The record at position 0 of the history chain cannot be read.');
@@ -485,9 +485,12 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     public function valueThatIsNotAnExactIntegerIsReported(string $column, string $type, string $value, int $reportedPosition): void
     {
         $this->insertRecords(1);
-        $columns = str_replace($column, 'CAST('.$column.' AS '.$type.') AS '.$column, 'position, workflow_name, subject_class, subject_id, transition_name, from_places, to_places, actor, occurred_at, comment, hash, hash_version');
-        $this->recreateTableFrom('SELECT '.$columns.' FROM baylox_workflow_history');
-        $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET '.$column.' = '.$value);
+        $connection = $this->entityManager->getConnection();
+        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            $type = ['TEXT' => 'CHAR', 'DOUBLE PRECISION' => 'DOUBLE'][$type];
+        }
+        $this->recreateTableFrom('SELECT '.self::columnsWith($column, 'CAST('.$column.' AS '.$type.')').' FROM baylox_workflow_history');
+        $connection->executeStatement('UPDATE baylox_workflow_history SET '.$column.' = '.$value);
 
         $this->expectException(UnreadableRecordException::class);
         $this->expectExceptionMessage('The record at position '.$reportedPosition.' of the history chain cannot be read.');
@@ -683,6 +686,11 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         return $process;
     }
 
+    private static function columnsWith(string $column, string $expression): string
+    {
+        return str_replace($column, $expression.' AS '.$column, 'position, workflow_name, subject_class, subject_id, transition_name, from_places, to_places, actor, occurred_at, comment, hash, hash_version');
+    }
+
     private function recreateTableFrom(string $select): void
     {
         $connection = $this->entityManager->getConnection();
@@ -696,7 +704,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         try {
             $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET from_places = ? WHERE position = ?', [$fromPlaces, $position]);
         } catch (DriverException $exception) {
-            if (self::INVALID_TEXT_REPRESENTATION !== $exception->getSQLState()) {
+            if (!\in_array($exception->getSQLState(), self::INVALID_JSON, true)) {
                 throw $exception;
             }
             self::markTestSkipped('The database refuses this value itself: '.$exception->getMessage());
