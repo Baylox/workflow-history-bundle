@@ -9,6 +9,7 @@ use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
 use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -24,6 +25,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     private const CURSOR = 'baylox_workflow_history_chain';
     private const FETCH_SIZE = 1000;
     private const INTEGER_TYPES = [Types::BIGINT, Types::SMALLINT];
+    private const MYSQL_LOCK_REFUSED = [1205, 3572];
     private const WITHOUT_SNAPSHOT_ISOLATION = '/*M!110602 SET STATEMENT innodb_snapshot_isolation = OFF FOR */ ';
 
     public function __construct(ManagerRegistry $registry)
@@ -65,7 +67,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         try {
             $this->getEntityManager()->getConnection()->insert($metadata->getTableName(), $row, $types);
         } catch (UniqueConstraintViolationException $exception) {
-            throw new ChainConflictException('Position '.$historyRecord->getPosition().' of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on a platform the bundle does not support, the chain is not locked. Retry the whole transaction.', previous: $exception);
+            throw new ChainConflictException('Position '.$historyRecord->getPosition().' of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on MySQL or MariaDB, the chain was still empty; on a platform the bundle does not support, the chain is not locked. Retry the whole transaction.', previous: $exception);
         }
     }
 
@@ -92,10 +94,10 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         }
 
         if ($platform instanceof AbstractMySQLPlatform) {
-            $this->lockFirstRecord($connection);
-        } else {
-            $this->startWriting($connection);
+            return $this->tryLockFirstRecord($connection);
         }
+
+        $this->startWriting($connection);
 
         return true;
     }
@@ -115,7 +117,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         return $this->readThroughResult($connection, $operation);
     }
 
-    private function lockFirstRecord(Connection $connection): void
+    private function tryLockFirstRecord(Connection $connection): bool
     {
         $metadata = $this->getClassMetadata();
         $position = $metadata->getColumnName('position');
@@ -124,7 +126,30 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
             ->from($metadata->getTableName())
             ->where($position.' = 1')
             ->forUpdate();
-        $connection->fetchOne(self::WITHOUT_SNAPSHOT_ISOLATION.$query->getSQL());
+        $lock = self::WITHOUT_SNAPSHOT_ISOLATION.$query->getSQL();
+
+        if (self::isTransactionCancelledWhenALockIsRefused($connection)) {
+            $connection->fetchOne($lock);
+
+            return true;
+        }
+
+        try {
+            $connection->fetchOne($lock.' NOWAIT');
+        } catch (DriverException $exception) {
+            if (!\in_array($exception->getCode(), self::MYSQL_LOCK_REFUSED, true)) {
+                throw $exception;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private static function isTransactionCancelledWhenALockIsRefused(Connection $connection): bool
+    {
+        return (bool) $connection->fetchOne('SELECT @@innodb_rollback_on_timeout');
     }
 
     private function startWriting(Connection $connection): void

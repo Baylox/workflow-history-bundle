@@ -19,6 +19,8 @@ use Symfony\Component\HttpKernel\KernelInterface;
 
 final class MySqlWritersTest extends KernelTestCase
 {
+    private const SERVER_TIMEOUT_SECONDS = 1;
+
     private KernelInterface $otherKernel;
     private HistoryRecordRepository $writer;
     private HistoryRecordRepository $otherWriter;
@@ -39,7 +41,7 @@ final class MySqlWritersTest extends KernelTestCase
         $this->otherKernel->boot();
         $this->writer = self::repository(self::getContainer()->get('doctrine'));
         $this->otherWriter = self::repository($this->otherKernel->getContainer()->get('doctrine'));
-        self::connection($this->otherKernel->getContainer()->get('doctrine'))->executeStatement('SET innodb_lock_wait_timeout = 1');
+        self::connection($this->otherKernel->getContainer()->get('doctrine'))->executeStatement('SET innodb_lock_wait_timeout = '.self::SERVER_TIMEOUT_SECONDS);
     }
 
     protected function tearDown(): void
@@ -54,13 +56,76 @@ final class MySqlWritersTest extends KernelTestCase
     #[Test]
     public function lockedChainIsClosedToTheOtherWriters(): void
     {
+        $this->requireRollbackOnTimeout(false);
+        $this->writer->insert(self::historyRecord(position: 1));
+
+        $locks = $this->writer->transactional(fn (): array => [
+            $this->writer->tryLockChain(),
+            $this->otherWriter->transactional($this->otherWriter->tryLockChain(...)),
+        ]);
+
+        self::assertSame([true, false], $locks);
+    }
+
+    #[Test]
+    public function writerLearnsAtOnceThatTheChainIsLocked(): void
+    {
+        $this->requireRollbackOnTimeout(false);
+        $this->writer->insert(self::historyRecord(position: 1));
+
+        $seconds = $this->writer->transactional(function (): float {
+            $this->writer->tryLockChain();
+            $start = microtime(true);
+            $this->otherWriter->transactional($this->otherWriter->tryLockChain(...));
+
+            return microtime(true) - $start;
+        });
+
+        self::assertLessThan(self::SERVER_TIMEOUT_SECONDS, $seconds);
+    }
+
+    #[Test]
+    public function chainWhoseFirstRecordIsNotCommittedYetIsClosedToTheOtherWriters(): void
+    {
+        $this->requireRollbackOnTimeout(false);
+
+        $locked = $this->writer->transactional(function (): bool {
+            $this->writer->insert(self::historyRecord(position: 1));
+
+            return $this->otherWriter->transactional($this->otherWriter->tryLockChain(...));
+        });
+
+        self::assertFalse($locked);
+    }
+
+    #[Test]
+    public function writerThatWaitsForTheChainDoesNotBlockTheOneThatHoldsIt(): void
+    {
+        $this->requireRollbackOnTimeout(false);
+        $this->writer->insert(self::historyRecord(position: 1));
+
+        $this->writer->transactional(function (): void {
+            $this->writer->tryLockChain();
+            $this->otherWriter->transactional(function (): void {
+                $this->otherWriter->tryLockChain();
+                $this->writer->insert(self::historyRecord(position: 2));
+            });
+        });
+
+        self::assertSame(2, $this->writer->count());
+    }
+
+    #[Test]
+    public function refusedLockIsAnErrorWhenItCancelsTheTransaction(): void
+    {
+        $this->requireRollbackOnTimeout(true);
         $this->writer->insert(self::historyRecord(position: 1));
 
         $this->expectException(LockWaitTimeoutException::class);
 
         $this->writer->transactional(function (): void {
             $this->writer->tryLockChain();
-            $this->otherWriter->tryLockChain();
+            $this->otherWriter->transactional($this->otherWriter->tryLockChain(...));
         });
     }
 
@@ -124,6 +189,13 @@ final class MySqlWritersTest extends KernelTestCase
         });
 
         self::assertTrue($locked);
+    }
+
+    private function requireRollbackOnTimeout(bool $enabled): void
+    {
+        if ($enabled !== (bool) self::connection(self::getContainer()->get('doctrine'))->fetchOne('SELECT @@innodb_rollback_on_timeout')) {
+            self::markTestSkipped('Needs a server that runs '.($enabled ? 'with' : 'without').' innodb_rollback_on_timeout.');
+        }
     }
 
     private static function repository(?object $registry): HistoryRecordRepository

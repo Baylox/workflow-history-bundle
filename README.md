@@ -10,7 +10,7 @@ A Symfony bundle that automatically records every `symfony/workflow` transition 
 - PHP >= 8.2
 - Symfony 7.4 or 8.x
 - Doctrine ORM 3
-- PostgreSQL, MySQL, MariaDB or SQLite. The CI runs on PostgreSQL 16, MySQL 8.4 and MariaDB 11.8. On another database, the chain is not locked while a transition is recorded.
+- PostgreSQL, MySQL >= 8.0, MariaDB >= 10.6 or SQLite. The CI runs on PostgreSQL 16, MySQL 8.4 and MariaDB 11.8. On another database, the chain is not locked while a transition is recorded.
 
 ## Installation
 
@@ -56,7 +56,7 @@ baylox_workflow_history:
     # Required. The key that signs the chain, at least 32 bytes long.
     secret: '%env(WORKFLOW_HISTORY_SECRET)%'
 
-    # How a writer waits for the chain. Only used on PostgreSQL.
+    # How a writer waits for the chain. Not used on SQLite.
     lock:
         # Time in ms a writer waits for the chain before it gives up. Minimum: 0.
         timeout: 5000
@@ -96,7 +96,7 @@ The record is written as soon as the transition is completed, and is committed o
 - A transition is recorded when its `completed` event is dispatched, before the other listeners of this event. A transition applied by a listener of an earlier event, such as `entered`, is therefore recorded before the one that triggered it.
 - The subject must be a Doctrine entity with a single identifier: an integer, a string or a `Stringable` object, such as a UUID. Store it on the same connection as the history: otherwise, they are not committed together.
 - When the recording fails, the subject already holds its new marking in memory: roll back the transaction and do not flush this subject.
-- The chain is locked from the transition to the end of the transaction, so keep it short: the other transitions wait, then fail. On PostgreSQL, they fail with a `ChainLockedException` once the `lock.timeout` of the bundle is reached; for the other databases, see [Limits](#limits).
+- The chain is locked from the transition to the end of the transaction, so keep it short: the other transitions wait, then fail with a `ChainLockedException` once the `lock.timeout` of the bundle is reached. Replay the whole transaction. SQLite has its own rules, see [Limits](#limits).
 - The container refuses a workflow whose `events_to_dispatch` option disables the `workflow.completed` event. A workflow declared outside of the workflow configuration of Symfony is not checked: it must receive the event dispatcher of the application and dispatch this event. A transition applied with `Workflow::DISABLE_COMPLETED_EVENT` in its context is not refused, but not recorded either.
 
 ### Actor
@@ -148,19 +148,25 @@ On PostgreSQL:
 - Deleting the latest records cannot be detected without the `--expected-hash` option above. An emptied table starts again at position 1 and still verifies.
 - The chain proves that a record has not changed since it was written, not that it describes a real transition.
 
+### Waiting for the chain
+
+On PostgreSQL, MySQL and MariaDB:
+
+- A writer waits for the chain inside an open transaction, which keeps the locks the application already holds. `lock.timeout` has no upper bound.
+- The database does not see this wait. When a writer waits for the chain while the transaction that holds it waits for one of its rows, no deadlock is reported: the writer fails once `lock.timeout` is reached.
+- A waiting writer tries again every `retry_delay`: about 500 times with the default values. A larger value sends fewer queries, but notices later that the chain is free. A server that closes idle transactions sooner than `retry_delay` closes the connection during the wait.
+- The wait follows the clock of `symfony/clock`: when a test freezes it with a `MockClock`, the attempts follow one another without any pause.
+
 ### On PostgreSQL
 
 - Record the transitions under `READ COMMITTED`, the default isolation level. Under `REPEATABLE READ` or `SERIALIZABLE`, a transition fails when another one was recorded after the first statement of its transaction: with a `ChainConflictException` or, under `SERIALIZABLE`, with a `DeadlockException` of Doctrine DBAL. Replay the whole transaction.
-- A writer waits for the chain inside an open transaction, which keeps the locks the application already holds. `lock.timeout` has no upper bound.
-- A waiting writer sends one query per attempt: about 500 with the default values. A larger `retry_delay` sends fewer, but notices later that the chain is free. An `idle_in_transaction_session_timeout` shorter than `retry_delay` closes the connection during the wait.
-- The wait follows the clock of `symfony/clock`: when a test freezes it with a `MockClock`, the attempts follow one another without any pause.
 
 ### On MySQL and MariaDB
 
 - Keep the strict SQL mode, which is the default. Without it, the server shortens a value that is too long instead of refusing it: the record no longer matches its hash, and the verification reports it as altered.
-- The other transitions wait up to the `innodb_lock_wait_timeout` of the server, 50 seconds by default, then fail with a `LockWaitTimeoutException` of Doctrine DBAL. When two transactions wait for each other, the server cancels one of them, which fails with a `DeadlockException`. Replay the whole transaction.
-- A deadlock also cancels the savepoints. When the application nests transactions, the rollback of the inner one fails, hides the `DeadlockException` and leaves Doctrine DBAL in a transaction that no longer exists: close the connection before replaying.
-- Writers lock the first record of the chain. While the table is empty, two transitions recorded at the same time can conflict, and one of them fails.
+- Writers lock the first record of the chain. While the table is empty, two transitions recorded at the same time can conflict: one of them then fails with a `DeadlockException` or a `LockWaitTimeoutException` of Doctrine DBAL or, under `READ COMMITTED`, with a `ChainConflictException`.
+- When the server runs with `innodb_rollback_on_timeout`, which is disabled by default, the `lock` options of the bundle are not used: a transition waits up to the `innodb_lock_wait_timeout` of the server, 50 seconds by default, then fails with a `LockWaitTimeoutException` of Doctrine DBAL.
+- A deadlock, or a timeout with this option, cancels the whole transaction, savepoints included: when the application nests transactions, the rollback of the inner one fails and hides this exception. Close the connection before replaying.
 - With another driver than PDO, a verification loads the whole table into memory.
 
 ### On SQLite
