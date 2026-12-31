@@ -663,9 +663,6 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         return $process;
     }
 
-    /**
-     * The copy has neither the primary key nor the NOT NULL constraints of the table.
-     */
     private function recreateTableFrom(string $select): void
     {
         $connection = $this->entityManager->getConnection();

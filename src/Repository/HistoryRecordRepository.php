@@ -163,8 +163,6 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     }
 
     /**
-     * Bypasses the entity manager: a long chain must not fill its identity map.
-     *
      * @param array<string, mixed> $row
      *
      * @throws UnreadableRecordException
@@ -202,8 +200,6 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     }
 
     /**
-     * The only arrays of a record are its lists of places, which the hasher sorts as strings.
-     *
      * @param array<mixed> $value
      */
     private static function isListOfStrings(array $value): bool
