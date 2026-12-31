@@ -7,6 +7,9 @@ namespace Baylox\WorkflowHistoryBundle\Repository;
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 
+/**
+ * @internal
+ */
 interface ChainReaderInterface
 {
     /**

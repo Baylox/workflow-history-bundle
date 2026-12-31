@@ -6,6 +6,9 @@ namespace Baylox\WorkflowHistoryBundle\Verification;
 
 use Baylox\WorkflowHistoryBundle\Exception\InvalidArgumentException;
 
+/**
+ * @internal
+ */
 interface ChainVerifierInterface
 {
     /**

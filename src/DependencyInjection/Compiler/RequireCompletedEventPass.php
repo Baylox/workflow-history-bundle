@@ -10,6 +10,9 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Exception\LogicException;
 use Symfony\Component\Workflow\WorkflowEvents;
 
+/**
+ * @internal
+ */
 final class RequireCompletedEventPass implements CompilerPassInterface
 {
     private const PARENTS_OF_CONFIGURED_WORKFLOWS = ['state_machine.abstract', 'workflow.abstract'];

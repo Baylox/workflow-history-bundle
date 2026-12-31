@@ -8,6 +8,9 @@ use Baylox\WorkflowHistoryBundle\Exception\InvalidArgumentException;
 use Baylox\WorkflowHistoryBundle\Exception\InvalidRecordException;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 
+/**
+ * @internal
+ */
 final readonly class HmacSha256RecordHasher implements RecordHasherInterface
 {
     public const MINIMUM_KEY_BYTES = 32;

@@ -6,6 +6,9 @@ namespace Baylox\WorkflowHistoryBundle\Chain;
 
 use Baylox\WorkflowHistoryBundle\Exception\ChainLockedException;
 
+/**
+ * @internal
+ */
 interface ChainLockInterface
 {
     /**

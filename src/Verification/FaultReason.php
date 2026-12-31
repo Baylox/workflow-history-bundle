@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Baylox\WorkflowHistoryBundle\Verification;
 
+/**
+ * @internal
+ */
 enum FaultReason: string
 {
     case AlteredRecord = 'altered_record';

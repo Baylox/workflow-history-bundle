@@ -12,6 +12,9 @@ use Symfony\Component\Workflow\Event\TransitionEvent;
 use Symfony\Component\Workflow\Workflow;
 use Symfony\Component\Workflow\WorkflowEvents;
 
+/**
+ * @internal
+ */
 final readonly class RefuseUnrecordedTransitionListener
 {
     public function __invoke(LeaveEvent|TransitionEvent|EnterEvent|EnteredEvent $event): void

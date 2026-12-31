@@ -19,6 +19,9 @@ final readonly class RecordTransitionListener
 {
     public const COMMENT_CONTEXT_KEY = 'workflow_history_comment';
 
+    /**
+     * @internal
+     */
     public function __construct(
         private TransactionStateInterface $transactionState,
         private SubjectIdentifierInterface $subjectIdentifier,
@@ -28,6 +31,9 @@ final readonly class RecordTransitionListener
     ) {
     }
 
+    /**
+     * @internal
+     */
     public function __invoke(CompletedEvent $event): void
     {
         $transition = $event->getTransition();

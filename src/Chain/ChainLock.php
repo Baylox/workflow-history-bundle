@@ -9,6 +9,9 @@ use Baylox\WorkflowHistoryBundle\Exception\InvalidArgumentException;
 use Baylox\WorkflowHistoryBundle\Repository\ChainLockStoreInterface;
 use Symfony\Component\Clock\ClockInterface;
 
+/**
+ * @internal
+ */
 final readonly class ChainLock implements ChainLockInterface
 {
     public const MINIMUM_TIMEOUT_MILLISECONDS = 0;
