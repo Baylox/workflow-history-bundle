@@ -6,6 +6,7 @@ namespace Baylox\WorkflowHistoryBundle\Repository;
 
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
+use Baylox\WorkflowHistoryBundle\Exception\NonStrictSqlModeException;
 use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Connection;
@@ -56,6 +57,10 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     public function insert(HistoryRecord $historyRecord): void
     {
         $metadata = $this->getClassMetadata();
+        $connection = $this->getEntityManager()->getConnection();
+        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            self::assertStrictSqlMode($connection);
+        }
 
         $row = [];
         $types = [];
@@ -65,7 +70,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         }
 
         try {
-            $this->getEntityManager()->getConnection()->insert($metadata->getTableName(), $row, $types);
+            $connection->insert($metadata->getTableName(), $row, $types);
         } catch (UniqueConstraintViolationException $exception) {
             throw new ChainConflictException('Position '.$historyRecord->getPosition().' of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on MySQL or MariaDB, the chain was still empty; on a platform the bundle does not support, the chain is not locked. Retry the whole transaction.', previous: $exception);
         }
@@ -115,6 +120,13 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         }
 
         return $this->readThroughResult($connection, $operation);
+    }
+
+    private static function assertStrictSqlMode(Connection $connection): void
+    {
+        if (!$connection->fetchOne("SELECT @@SESSION.sql_mode LIKE '%STRICT%'")) {
+            throw new NonStrictSqlModeException();
+        }
     }
 
     private function tryLockFirstRecord(Connection $connection): bool

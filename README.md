@@ -163,7 +163,7 @@ On PostgreSQL, MySQL and MariaDB:
 
 ### On MySQL and MariaDB
 
-- Keep the strict SQL mode, which is the default. Without it, the server shortens a value that is too long instead of refusing it: the record no longer matches its hash, and the verification reports it as altered.
+- The strict SQL mode, which is the default, is required: without it, the server could shorten a value that is too long, and the record would no longer match its hash. Otherwise, a transition fails with a `NonStrictSqlModeException`.
 - Writers lock the first record of the chain. While the table is empty, two transitions recorded at the same time can conflict: one of them then fails with a `DeadlockException` or a `LockWaitTimeoutException` of Doctrine DBAL or, under `READ COMMITTED`, with a `ChainConflictException`.
 - When the server runs with `innodb_rollback_on_timeout`, which is disabled by default, the `lock` options of the bundle are not used: a transition waits up to the `innodb_lock_wait_timeout` of the server, 50 seconds by default, then fails with a `LockWaitTimeoutException` of Doctrine DBAL.
 - A deadlock, or a timeout with this option, cancels the whole transaction, savepoints included: when the application nests transactions, the rollback of the inner one fails and hides this exception. Close the connection before replaying.

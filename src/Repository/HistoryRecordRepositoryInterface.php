@@ -6,6 +6,7 @@ namespace Baylox\WorkflowHistoryBundle\Repository;
 
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
+use Baylox\WorkflowHistoryBundle\Exception\NonStrictSqlModeException;
 
 interface HistoryRecordRepositoryInterface
 {
@@ -15,7 +16,8 @@ interface HistoryRecordRepositoryInterface
     public function lastPositionAndHash(): array;
 
     /**
-     * @throws ChainConflictException when another writer already appended a record at this position
+     * @throws ChainConflictException    when another writer already appended a record at this position
+     * @throws NonStrictSqlModeException when MySQL or MariaDB could store another value than the one that was hashed
      */
     public function insert(HistoryRecord $historyRecord): void;
 
