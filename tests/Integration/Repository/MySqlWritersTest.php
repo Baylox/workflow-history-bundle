@@ -10,7 +10,6 @@ use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
-use Doctrine\DBAL\Platforms\MariaDBPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
@@ -102,10 +101,6 @@ final class MySqlWritersTest extends KernelTestCase
     #[Test]
     public function endOfTheChainIsUpToDateAfterAnEarlierReadUnderRepeatableRead(): void
     {
-        $connection = self::connection(self::getContainer()->get('doctrine'));
-        if ($connection->getDatabasePlatform() instanceof MariaDBPlatform) {
-            $connection->executeStatement('SET SESSION innodb_snapshot_isolation = OFF');
-        }
         $this->writer->insert(self::historyRecord(position: 1));
 
         $last = $this->writer->transactional(function (): array {
@@ -116,6 +111,19 @@ final class MySqlWritersTest extends KernelTestCase
         });
 
         self::assertSame(2, $last[0]);
+    }
+
+    #[Test]
+    public function chainCanBeLockedAfterAnEarlierReadUnderRepeatableRead(): void
+    {
+        $locked = $this->writer->transactional(function (): bool {
+            $this->writer->count();
+            $this->otherWriter->insert(self::historyRecord(position: 1));
+
+            return $this->writer->tryLockChain();
+        });
+
+        self::assertTrue($locked);
     }
 
     private static function repository(?object $registry): HistoryRecordRepository
