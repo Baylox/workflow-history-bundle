@@ -12,7 +12,7 @@ final readonly class TransitionRecord
      * @param list<string> $from
      * @param list<string> $to
      *
-     * @throws InvalidRecordException when the places are not lists of strings
+     * @throws InvalidRecordException when the places are not lists of strings, or when a text contains a null byte
      */
     public function __construct(
         public string $workflowName,
@@ -27,6 +27,12 @@ final readonly class TransitionRecord
     ) {
         self::assertListOfStrings('from', $from);
         self::assertListOfStrings('to', $to);
+        self::assertNoNullByte('workflow name', $workflowName);
+        self::assertNoNullByte('subject class', $subjectClass);
+        self::assertNoNullByte('subject identifier', $subjectId);
+        self::assertNoNullByte('transition name', $transitionName);
+        self::assertNoNullByte('actor', $actor);
+        self::assertNoNullByte('comment', $comment);
     }
 
     /**
@@ -36,6 +42,13 @@ final readonly class TransitionRecord
     {
         if (!array_is_list($places) || $places !== array_filter($places, \is_string(...))) {
             throw new InvalidRecordException('The "'.$field.'" places of a record must be a list of strings.');
+        }
+    }
+
+    private static function assertNoNullByte(string $field, ?string $text): void
+    {
+        if (str_contains($text ?? '', "\0")) {
+            throw new InvalidRecordException('The '.$field.' of a record cannot contain a null byte: PostgreSQL would store only the text before it.');
         }
     }
 }

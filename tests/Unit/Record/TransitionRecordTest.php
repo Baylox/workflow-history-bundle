@@ -74,21 +74,54 @@ final class TransitionRecordTest extends TestCase
     }
 
     /**
+     * @param \Closure(string): TransitionRecord $createRecord
+     */
+    #[Test]
+    #[DataProvider('texts')]
+    public function textWithANullByteIsRejected(\Closure $createRecord, string $field): void
+    {
+        $this->expectExceptionObject(new InvalidRecordException('The '.$field.' of a record cannot contain a null byte: PostgreSQL would store only the text before it.'));
+
+        $createRecord("before\0after");
+    }
+
+    /**
+     * @return iterable<string, array{\Closure(string): TransitionRecord, string}>
+     */
+    public static function texts(): iterable
+    {
+        yield 'workflow name' => [static fn (string $text): TransitionRecord => self::record(workflowName: $text), 'workflow name'];
+        yield 'subject class' => [static fn (string $text): TransitionRecord => self::record(subjectClass: $text), 'subject class'];
+        yield 'subject identifier' => [static fn (string $text): TransitionRecord => self::record(subjectId: $text), 'subject identifier'];
+        yield 'transition name' => [static fn (string $text): TransitionRecord => self::record(transitionName: $text), 'transition name'];
+        yield 'actor' => [static fn (string $text): TransitionRecord => self::record(actor: $text), 'actor'];
+        yield 'comment' => [static fn (string $text): TransitionRecord => self::record(comment: $text), 'comment'];
+    }
+
+    /**
      * @param array<mixed> $from
      * @param array<mixed> $to
      */
-    private static function record(array $from = ['cart'], array $to = ['paid']): TransitionRecord
-    {
+    private static function record(
+        array $from = ['cart'],
+        array $to = ['paid'],
+        string $workflowName = 'order',
+        string $subjectClass = 'App\Entity\Order',
+        string $subjectId = '42',
+        string $transitionName = 'pay',
+        ?string $actor = 'alice',
+        ?string $comment = null,
+    ): TransitionRecord {
         return new TransitionRecord(
-            workflowName: 'order',
-            subjectClass: 'App\Entity\Order',
-            subjectId: '42',
-            transitionName: 'pay',
+            workflowName: $workflowName,
+            subjectClass: $subjectClass,
+            subjectId: $subjectId,
+            transitionName: $transitionName,
             from: $from, // @phpstan-ignore argument.type
             to: $to, // @phpstan-ignore argument.type
-            actor: 'alice',
+            actor: $actor,
             occurredAt: new \DateTimeImmutable('2026-01-15T10:30:00+00:00'),
-            comment: null,
+            comment: $comment,
         );
     }
 }
