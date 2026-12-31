@@ -170,6 +170,7 @@ On PostgreSQL, MySQL and MariaDB:
 - When the server runs with `innodb_rollback_on_timeout`, which is disabled by default, the `lock` options of the bundle are not used: a transition waits up to the `innodb_lock_wait_timeout` of the server, 50 seconds by default, then fails with a `LockWaitTimeoutException` of Doctrine DBAL.
 - A deadlock, or a timeout with this option, cancels the whole transaction, savepoints included: when the application nests transactions, the rollback of the inner one fails and hides this exception. Close the connection before replaying.
 - With another driver than PDO, a verification loads the whole table into memory.
+- With `utf8mb4`, the index of the table needs keys of up to 2,040 bytes. The default settings of InnoDB allow it: the `DYNAMIC` row format and pages of 16 KB. With smaller pages, or with the `COMPACT` or `REDUNDANT` row format, its creation fails.
 
 ### On SQLite
 

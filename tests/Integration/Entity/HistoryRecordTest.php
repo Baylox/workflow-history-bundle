@@ -66,6 +66,27 @@ final class HistoryRecordTest extends KernelTestCase
     }
 
     #[Test]
+    public function subjectIsIndexed(): void
+    {
+        $metadata = $this->entityManager->getClassMetadata(HistoryRecord::class);
+
+        self::assertSame(
+            ['baylox_workflow_history_subject_idx' => ['columns' => ['subject_class', 'subject_id']]],
+            $metadata->table['indexes'] ?? [],
+        );
+    }
+
+    #[Test]
+    public function createdTableNeedsNoMigration(): void
+    {
+        $validator = new SchemaValidator($this->entityManager);
+
+        $changes = implode("\n", $validator->getUpdateSchemaList());
+
+        self::assertStringNotContainsString('baylox_workflow_history', $changes);
+    }
+
+    #[Test]
     #[DataProvider('records')]
     public function recordIsReadBackIdentically(TransitionRecord $record): void
     {

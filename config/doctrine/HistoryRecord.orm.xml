@@ -4,6 +4,9 @@
                   xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping
                                       https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
     <entity name="Baylox\WorkflowHistoryBundle\Entity\HistoryRecord" table="baylox_workflow_history" read-only="true">
+        <indexes>
+            <index name="baylox_workflow_history_subject_idx" columns="subject_class,subject_id"/>
+        </indexes>
         <id name="position" type="bigint"/>
         <field name="workflowName" column="workflow_name"/>
         <field name="subjectClass" column="subject_class"/>
