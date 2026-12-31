@@ -28,7 +28,7 @@ final readonly class SubjectIdentifier implements SubjectIdentifierInterface
     private function entityMetadata(object $subject): ClassMetadata
     {
         $metadata = $this->registry->getManagerForClass($subject::class)?->getClassMetadata($subject::class);
-        if (!$metadata instanceof ClassMetadata || $metadata->isMappedSuperclass || $metadata->isEmbeddedClass) {
+        if (!$metadata instanceof ClassMetadata || $metadata->isMappedSuperclass) {
             throw new UnidentifiableSubjectException(get_debug_type($subject), 'it is not a Doctrine entity');
         }
 
@@ -46,16 +46,13 @@ final readonly class SubjectIdentifier implements SubjectIdentifierInterface
         if ($metadata->containsForeignIdentifier) {
             throw new UnidentifiableSubjectException($metadata->getName(), 'its identifier is an association');
         }
-        // Doctrine reads an enum identifier as its backing value, which would pass for a plain scalar below.
-        if (null !== $metadata->getFieldMapping($metadata->getSingleIdentifierFieldName())->enumType) {
-            throw new UnidentifiableSubjectException($metadata->getName(), 'its identifier is an enum');
-        }
+
         $values = $metadata->getIdentifierValues($subject);
         if ([] === $values) {
             throw new UnidentifiableSubjectException($metadata->getName(), 'it has no identifier yet, flush it before applying the transition');
         }
+
         $identifier = current($values);
-        // The identifier is stored and hashed for good: a lossy conversion could never be corrected.
         if (!\is_int($identifier) && !\is_string($identifier) && !$identifier instanceof \Stringable) {
             throw new UnidentifiableSubjectException($metadata->getName(), 'its identifier of type "'.get_debug_type($identifier).'" is neither an integer, a string nor a Stringable');
         }

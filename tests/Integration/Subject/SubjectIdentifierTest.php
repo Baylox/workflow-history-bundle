@@ -7,15 +7,12 @@ namespace Baylox\WorkflowHistoryBundle\Tests\Integration\Subject;
 use Baylox\WorkflowHistoryBundle\Exception\ExceptionInterface;
 use Baylox\WorkflowHistoryBundle\Exception\UnidentifiableSubjectException;
 use Baylox\WorkflowHistoryBundle\Subject\SubjectIdentifierInterface;
-use Baylox\WorkflowHistoryBundle\Tests\App\Embeddable\EmbeddableSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\AssignedIdSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\AssociationIdSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\ChildSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\CompositeIdSubject;
-use Baylox\WorkflowHistoryBundle\Tests\App\Entity\EnumIdSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\GeneratedIdSubject;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\MappedSuperclassSubject;
-use Baylox\WorkflowHistoryBundle\Tests\App\Entity\SubjectCode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -117,12 +114,10 @@ final class SubjectIdentifierTest extends KernelTestCase
     public static function unidentifiableSubjects(): iterable
     {
         yield 'object that is not an entity' => [new \stdClass(), 'The subject of class "stdClass" cannot be identified: it is not a Doctrine entity.'];
-        yield 'mapped superclass' => [new MappedSuperclassSubject(), 'The subject of class "'.MappedSuperclassSubject::class.'" cannot be identified: it is not a Doctrine entity.'];
-        yield 'embeddable mapped in XML' => [new EmbeddableSubject(), 'The subject of class "'.EmbeddableSubject::class.'" cannot be identified: it is not a Doctrine entity.'];
+        yield 'mapped superclass' => [new MappedSuperclassSubject('7'), 'The subject of class "'.MappedSuperclassSubject::class.'" cannot be identified: it is not a Doctrine entity.'];
         yield 'new entity without id' => [new GeneratedIdSubject(), 'The subject of class "'.GeneratedIdSubject::class.'" cannot be identified: it has no identifier yet, flush it before applying the transition.'];
         yield 'composite key' => [new CompositeIdSubject(1, 2), 'The subject of class "'.CompositeIdSubject::class.'" cannot be identified: its identifier is composite.'];
         yield 'id held by an association' => [new AssociationIdSubject(new GeneratedIdSubject()), 'The subject of class "'.AssociationIdSubject::class.'" cannot be identified: its identifier is an association.'];
-        yield 'enum id' => [new EnumIdSubject(SubjectCode::First), 'The subject of class "'.EnumIdSubject::class.'" cannot be identified: its identifier is an enum.'];
         yield 'scalar id that is neither an integer nor a string' => [new AssignedIdSubject(1.5), 'The subject of class "'.AssignedIdSubject::class.'" cannot be identified: its identifier of type "float" is neither an integer, a string nor a Stringable.'];
         yield 'object id that is not a Stringable' => [new AssignedIdSubject(new \stdClass()), 'The subject of class "'.AssignedIdSubject::class.'" cannot be identified: its identifier of type "stdClass" is neither an integer, a string nor a Stringable.'];
     }

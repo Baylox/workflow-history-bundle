@@ -47,7 +47,6 @@ final class TestKernel extends Kernel
             'dbal' => ['url' => '%env(DATABASE_URL)%'],
             'orm' => ['mappings' => [
                 'Entity' => ['type' => 'attribute', 'dir' => __DIR__.'/Entity', 'prefix' => __NAMESPACE__.'\Entity', 'is_bundle' => false],
-                'Embeddable' => ['type' => 'xml', 'dir' => __DIR__.'/Embeddable', 'prefix' => __NAMESPACE__.'\Embeddable', 'is_bundle' => false],
             ]],
         ]);
         $container->extension('baylox_workflow_history', ['secret' => '%env(WORKFLOW_HISTORY_TEST_SECRET)%']);

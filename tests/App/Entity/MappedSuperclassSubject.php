@@ -7,6 +7,12 @@ namespace Baylox\WorkflowHistoryBundle\Tests\App\Entity;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\MappedSuperclass]
-final readonly class MappedSuperclassSubject
+readonly class MappedSuperclassSubject
 {
+    public function __construct(
+        #[ORM\Id]
+        #[ORM\Column]
+        public string $id,
+    ) {
+    }
 }
