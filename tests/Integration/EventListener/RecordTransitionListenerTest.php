@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Tests\Integration\EventListener;
 
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
+use Baylox\WorkflowHistoryBundle\EventListener\RecordTransitionListener;
 use Baylox\WorkflowHistoryBundle\Exception\MissingTransactionException;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\GeneratedIdSubject;
@@ -54,7 +55,7 @@ final class RecordTransitionListenerTest extends KernelTestCase
     public function appliedTransitionWritesExactlyOneRecord(): void
     {
         $this->entityManager->wrapInTransaction(function (): void {
-            $this->workflow->apply($this->subject, 'submit');
+            $this->workflow->apply($this->subject, 'submit', [RecordTransitionListener::COMMENT_CONTEXT_KEY => 'Ready']);
         });
 
         self::assertEquals([new TransitionRecord(
@@ -66,7 +67,7 @@ final class RecordTransitionListenerTest extends KernelTestCase
             to: ['review'],
             actor: null,
             occurredAt: new \DateTimeImmutable('2026-01-15 10:30:00 UTC'),
-            comment: null,
+            comment: 'Ready',
         )], $this->transitionRecords());
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\EventListener;
 
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppenderInterface;
+use Baylox\WorkflowHistoryBundle\Exception\InvalidArgumentException;
 use Baylox\WorkflowHistoryBundle\Exception\MissingTransactionException;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Baylox\WorkflowHistoryBundle\Repository\TransactionStateInterface;
@@ -15,6 +16,8 @@ use Symfony\Component\Workflow\Transition;
 
 final readonly class RecordTransitionListener
 {
+    public const COMMENT_CONTEXT_KEY = 'workflow_history_comment';
+
     public function __construct(
         private TransactionStateInterface $transactionState,
         private SubjectIdentifierInterface $subjectIdentifier,
@@ -46,7 +49,20 @@ final readonly class RecordTransitionListener
             to: $to,
             actor: null,
             occurredAt: $this->clock->now(),
-            comment: null,
+            comment: self::comment($event->getContext()),
         ));
+    }
+
+    /**
+     * @param array<mixed> $context
+     */
+    private static function comment(array $context): ?string
+    {
+        $comment = $context[self::COMMENT_CONTEXT_KEY] ?? null;
+        if (null !== $comment && !\is_string($comment)) {
+            throw new InvalidArgumentException('The "'.self::COMMENT_CONTEXT_KEY.'" of the context of a transition must be a string, "'.get_debug_type($comment).'" given.');
+        }
+
+        return $comment;
     }
 }
