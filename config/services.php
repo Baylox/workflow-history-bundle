@@ -10,6 +10,7 @@ use Baylox\WorkflowHistoryBundle\Chain\ChainAppender;
 use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
 use Baylox\WorkflowHistoryBundle\Command\VerifyChainCommand;
 use Baylox\WorkflowHistoryBundle\EventListener\RecordTransitionListener;
+use Baylox\WorkflowHistoryBundle\EventListener\RefuseUnrecordedTransitionListener;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
 use Baylox\WorkflowHistoryBundle\Subject\SubjectIdentifier;
@@ -76,5 +77,14 @@ return static function (ContainerConfigurator $container): void {
                 service('baylox_workflow_history.clock'),
                 service('baylox_workflow_history.chain_appender'),
             ])
-            ->tag('kernel.event_listener', ['event' => 'workflow.completed', 'priority' => \PHP_INT_MAX]);
+            ->tag('kernel.event_listener', ['event' => 'workflow.completed', 'priority' => \PHP_INT_MAX])
+
+        ->set('baylox_workflow_history.listener.refuse_unrecorded_transition', RefuseUnrecordedTransitionListener::class)
+            ->tag('kernel.event_listener', ['event' => 'workflow.leave', 'priority' => \PHP_INT_MAX])
+            ->tag('kernel.event_listener', ['event' => 'workflow.transition', 'priority' => \PHP_INT_MAX])
+            ->tag('kernel.event_listener', ['event' => 'workflow.enter', 'priority' => \PHP_INT_MAX])
+            ->tag('kernel.event_listener', ['event' => 'workflow.entered', 'priority' => \PHP_INT_MAX])
+
+        ->set('baylox_workflow_history.listener.refuse_unrecorded_transition_after_listeners', RefuseUnrecordedTransitionListener::class)
+            ->tag('kernel.event_listener', ['event' => 'workflow.transition', 'priority' => \PHP_INT_MIN]);
 };

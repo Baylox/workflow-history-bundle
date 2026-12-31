@@ -6,7 +6,9 @@ namespace Baylox\WorkflowHistoryBundle\Tests\App;
 
 use Baylox\WorkflowHistoryBundle\BayloxWorkflowHistoryBundle;
 use Baylox\WorkflowHistoryBundle\Tests\App\Entity\GeneratedIdSubject;
+use Baylox\WorkflowHistoryBundle\Tests\App\EventListener\DisableCompletedEventListener;
 use Baylox\WorkflowHistoryBundle\Tests\App\EventListener\PayOnceSubmittedListener;
+use Baylox\WorkflowHistoryBundle\Tests\App\EventListener\StopPropagationListener;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
@@ -84,6 +86,10 @@ final class TestKernel extends Kernel
         $container->services()->set(PayOnceSubmittedListener::class)
             ->args([service('state_machine.order')])
             ->tag('kernel.event_listener', ['event' => 'workflow.completed', 'priority' => 100]);
+        $container->services()->set(DisableCompletedEventListener::class)
+            ->tag('kernel.event_listener', ['event' => 'workflow.transition']);
+        $container->services()->set(StopPropagationListener::class)
+            ->tag('kernel.event_listener', ['event' => 'workflow.transition']);
 
         ($this->configure ?? static fn () => null)($container);
     }
