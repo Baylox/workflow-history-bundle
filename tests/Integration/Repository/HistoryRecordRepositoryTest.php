@@ -188,6 +188,18 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     }
 
     #[Test]
+    public function operationJoinsTheTransactionThatIsAlreadyOpen(): void
+    {
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+
+        $nestingLevel = $this->repository->transactional($connection->getTransactionNestingLevel(...));
+
+        $connection->rollBack();
+        self::assertSame(1, $nestingLevel);
+    }
+
+    #[Test]
     public function operationDoesNotReceiveTheConnection(): void
     {
         $arguments = $this->repository->transactional(static fn (mixed ...$arguments): array => $arguments);
