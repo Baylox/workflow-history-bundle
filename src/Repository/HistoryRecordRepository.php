@@ -219,6 +219,6 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         /** @var int|float|string|null $position */
         $position = $row[$this->getClassMetadata()->getColumnName('position')];
 
-        return new UnreadableRecordException((int) (string) $position, $previous);
+        return new UnreadableRecordException((int) (string) ceil((float) $position), $previous);
     }
 }

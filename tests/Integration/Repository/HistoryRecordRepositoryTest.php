@@ -471,7 +471,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
 
     #[Test]
     #[DataProvider('valuesThatAreNotIntegers')]
-    public function valueThatIsNotAnExactIntegerIsReported(string $column, string $type, string $value): void
+    public function valueThatIsNotAnExactIntegerIsReported(string $column, string $type, string $value, int $reportedPosition): void
     {
         $this->insertRecords(1);
         $columns = str_replace($column, 'CAST('.$column.' AS '.$type.') AS '.$column, 'position, workflow_name, subject_class, subject_id, transition_name, from_places, to_places, actor, occurred_at, comment, hash, hash_version');
@@ -479,19 +479,21 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET '.$column.' = '.$value);
 
         $this->expectException(UnreadableRecordException::class);
+        $this->expectExceptionMessage('The record at position '.$reportedPosition.' of the history chain cannot be read.');
 
         $this->readRecords();
     }
 
     /**
-     * @return iterable<string, array{string, string, string}>
+     * @return iterable<string, array{string, string, string, int}>
      */
     public static function valuesThatAreNotIntegers(): iterable
     {
-        yield 'position padded with zeros' => ['position', 'TEXT', "'01'"];
-        yield 'position beyond the integers' => ['position', 'DOUBLE PRECISION', '1e30'];
-        yield 'date followed by text' => ['occurred_at', 'TEXT', "'1768473000x'"];
-        yield 'hash version with decimals' => ['hash_version', 'DOUBLE PRECISION', '1.5'];
+        yield 'position padded with zeros' => ['position', 'TEXT', "'01'", 1];
+        yield 'position between two integers' => ['position', 'DOUBLE PRECISION', '1.5', 2];
+        yield 'position beyond the integers' => ['position', 'DOUBLE PRECISION', '1e30', \PHP_INT_MAX];
+        yield 'date followed by text' => ['occurred_at', 'TEXT', "'1768473000x'", 1];
+        yield 'hash version with decimals' => ['hash_version', 'DOUBLE PRECISION', '1.5', 1];
     }
 
     #[Test]
