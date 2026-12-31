@@ -13,8 +13,6 @@ use Baylox\WorkflowHistoryBundle\Repository\ChainReaderInterface;
 
 final readonly class ChainVerifier implements ChainVerifierInterface
 {
-    public const DEFAULT_BATCH_SIZE = 1000;
-
     /** @var array<int, RecordHasherInterface> */
     private array $hashers;
 
@@ -24,22 +22,30 @@ final readonly class ChainVerifier implements ChainVerifierInterface
     public function __construct(
         private ChainReaderInterface $reader,
         iterable $hashers,
-        private int $batchSize = self::DEFAULT_BATCH_SIZE,
     ) {
-        if ($batchSize < 2) {
-            throw new InvalidArgumentException('The batch size must be at least 2, got '.$batchSize.'.');
-        }
         $this->hashers = self::indexByVersion($hashers);
     }
 
     public function verify(?string $expectedHash = null): VerificationResult
+    {
+        if (null !== $expectedHash && 1 !== preg_match('/^[0-9a-f]{64}$/D', $expectedHash)) {
+            throw new InvalidArgumentException('The expected hash must be 64 lowercase hexadecimal characters.');
+        }
+
+        return $this->reader->read(fn (iterable $records): VerificationResult => $this->verifyRecords($records, $expectedHash));
+    }
+
+    /**
+     * @param iterable<HistoryRecord> $records
+     */
+    private function verifyRecords(iterable $records, ?string $expectedHash): VerificationResult
     {
         $verified = 0;
         $previousHash = null;
         $isExpectedHashMissing = null !== $expectedHash;
 
         try {
-            foreach ($this->recordsInOrder() as $record) {
+            foreach ($records as $record) {
                 $fault = $this->positionFault($record->getPosition(), $verified + 1) ?? $this->hashFault($record, $previousHash);
                 if (null !== $fault) {
                     return VerificationResult::broken($verified, $fault);
@@ -61,28 +67,6 @@ final readonly class ChainVerifier implements ChainVerifierInterface
         }
 
         return VerificationResult::intact($verified, $previousHash);
-    }
-
-    /**
-     * Each batch starts again at the last position read, otherwise a position repeated across two batches would be missed.
-     *
-     * @return \Generator<HistoryRecord>
-     */
-    private function recordsInOrder(): \Generator
-    {
-        $lastPosition = null;
-        do {
-            $read = 0;
-            foreach ($this->reader->recordsFrom($lastPosition, $this->batchSize) as $record) {
-                $alreadyRead = 0 === $read && $record->getPosition() === $lastPosition;
-                ++$read;
-                if ($alreadyRead) {
-                    continue;
-                }
-                yield $record;
-                $lastPosition = $record->getPosition();
-            }
-        } while ($read === $this->batchSize);
     }
 
     private function positionFault(int $position, int $expectedPosition): ?ChainFault

@@ -8,9 +8,11 @@ use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
 use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\ConversionException;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -18,6 +20,10 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 final class HistoryRecordRepository extends ServiceEntityRepository implements HistoryRecordRepositoryInterface, ChainLockStoreInterface, ChainReaderInterface
 {
+    private const CURSOR = 'baylox_workflow_history_chain';
+    private const FETCH_SIZE = 1000;
+    private const INTEGER_TYPES = [Types::BIGINT, Types::SMALLINT];
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, HistoryRecord::class);
@@ -72,29 +78,91 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         return false !== $connection->fetchOne('SELECT 1 WHERE pg_try_advisory_xact_lock(?)', [crc32($this->getClassMetadata()->getTableName())]);
     }
 
-    public function recordsFrom(?int $position, int $limit): iterable
+    public function read(\Closure $operation): mixed
+    {
+        $connection = $this->getEntityManager()->getConnection();
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            return $connection->transactional(fn (): mixed => $this->readThroughCursor($connection, $operation));
+        }
+
+        $rows = $connection->executeQuery($this->wholeTableQuery());
+        try {
+            return $operation($this->hydrateAll($rows->iterateAssociative()));
+        } finally {
+            $rows->free();
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param \Closure(iterable<HistoryRecord>): T $operation
+     *
+     * @return T
+     */
+    private function readThroughCursor(Connection $connection, \Closure $operation): mixed
+    {
+        self::leaveSerializableIsolation($connection);
+        $this->waitForOngoingMigration($connection);
+        $connection->executeStatement('DECLARE '.self::CURSOR.' NO SCROLL CURSOR FOR '.$this->wholeTableQuery());
+        $result = $operation($this->hydrateAll(self::fetchFromCursor($connection)));
+        $connection->executeStatement('CLOSE '.self::CURSOR);
+
+        return $result;
+    }
+
+    private static function leaveSerializableIsolation(Connection $connection): void
+    {
+        if (1 === $connection->getTransactionNestingLevel() && 'serializable' === $connection->fetchOne('SHOW transaction_isolation')) {
+            $connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        }
+    }
+
+    private function waitForOngoingMigration(Connection $connection): void
+    {
+        $connection->executeStatement('LOCK TABLE '.$this->getClassMetadata()->getTableName().' IN ACCESS SHARE MODE');
+    }
+
+    /**
+     * @return \Generator<array<string, mixed>>
+     */
+    private static function fetchFromCursor(Connection $connection): \Generator
+    {
+        do {
+            $fetched = 0;
+            foreach ($connection->iterateAssociative('FETCH '.self::FETCH_SIZE.' FROM '.self::CURSOR) as $row) {
+                ++$fetched;
+                yield $row;
+            }
+        } while (self::FETCH_SIZE === $fetched);
+    }
+
+    private function wholeTableQuery(): string
     {
         $metadata = $this->getClassMetadata();
-        $positionColumn = $metadata->getColumnName('position');
 
-        $query = $this->getEntityManager()->getConnection()->createQueryBuilder()
+        return $this->getEntityManager()->getConnection()->createQueryBuilder()
             ->select(...$metadata->getColumnNames())
             ->from($metadata->getTableName())
-            ->orderBy($positionColumn, 'ASC')
-            ->setMaxResults($limit);
-        if (null !== $position) {
-            $query->where($positionColumn.' >= :position')->setParameter('position', $position);
-        }
-        $rows = $query->fetchAllAssociative();
+            ->orderBy($metadata->getColumnName('position'), 'ASC')
+            ->getSQL();
+    }
 
+    /**
+     * @param iterable<array<string, mixed>> $rows
+     *
+     * @return \Generator<HistoryRecord>
+     *
+     * @throws UnreadableRecordException
+     */
+    private function hydrateAll(iterable $rows): \Generator
+    {
         foreach ($rows as $row) {
             yield $this->hydrate($row);
         }
     }
 
     /**
-     * Bypasses the entity manager: a long chain must not fill its identity map.
-     *
      * @param array<string, mixed> $row
      *
      * @throws UnreadableRecordException
@@ -108,7 +176,11 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
 
         try {
             foreach ($metadata->fieldMappings as $field => $mapping) {
-                $value = $connection->convertToPHPValue($row[$mapping->columnName], $mapping->type);
+                $databaseValue = $row[$mapping->columnName];
+                if (\in_array($mapping->type, self::INTEGER_TYPES, true) && !self::isInteger($databaseValue)) {
+                    throw $this->unreadable($row);
+                }
+                $value = $connection->convertToPHPValue($databaseValue, $mapping->type);
                 $isUnexpectedNull = null === $value && true !== $mapping->nullable;
                 if ($isUnexpectedNull || (\is_array($value) && !self::isListOfStrings($value))) {
                     throw $this->unreadable($row);
@@ -122,9 +194,12 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         return $historyRecord;
     }
 
+    private static function isInteger(mixed $value): bool
+    {
+        return \is_int($value) || (\is_string($value) && (string) (int) $value === $value);
+    }
+
     /**
-     * The only arrays of a record are its lists of places, which the hasher sorts as strings.
-     *
      * @param array<mixed> $value
      */
     private static function isListOfStrings(array $value): bool
@@ -137,9 +212,9 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
      */
     private function unreadable(array $row, ?\Throwable $previous = null): UnreadableRecordException
     {
-        /** @var int|numeric-string $position */
+        /** @var int|float|string|null $position */
         $position = $row[$this->getClassMetadata()->getColumnName('position')];
 
-        return new UnreadableRecordException((int) $position, $previous);
+        return new UnreadableRecordException((int) (string) ceil((float) $position), $previous);
     }
 }
