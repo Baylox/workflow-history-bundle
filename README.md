@@ -23,12 +23,16 @@ A Symfony bundle that automatically records every `symfony/workflow` transition 
 Every transition of every workflow is recorded, without any code in the application. Apply it inside a transaction, on a subject that is already flushed:
 
 ```php
+use Baylox\WorkflowHistoryBundle\EventListener\RecordTransitionListener;
+
 $entityManager->wrapInTransaction(function () use ($orderStateMachine, $order): void {
-    $orderStateMachine->apply($order, 'pay');
+    $orderStateMachine->apply($order, 'pay', [
+        RecordTransitionListener::COMMENT_CONTEXT_KEY => 'Paid by card',
+    ]);
 });
 ```
 
-The record is written as soon as the transition is completed, and is committed or rolled back with the changes of the application.
+The record is written as soon as the transition is completed, and is committed or rolled back with the changes of the application. The comment is optional.
 
 - Without an open transaction, `apply()` throws a `MissingTransactionException`.
 - A transition is recorded when its `completed` event is dispatched, before the other listeners of this event. A transition applied by a listener of an earlier event, such as `entered`, is therefore recorded before the one that triggered it.
