@@ -8,12 +8,15 @@ use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Mapping\DefaultTypedFieldMapper;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\ORM\Tools\SchemaValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\NullAdapter;
 
 final class HistoryRecordTest extends KernelTestCase
 {
@@ -63,6 +66,32 @@ final class HistoryRecordTest extends KernelTestCase
             'hash',
             'hash_version',
         ], $metadata->getColumnNames());
+    }
+
+    #[Test]
+    public function columnTypesDoNotDependOnTheTypedFieldMapper(): void
+    {
+        $configuration = clone $this->entityManager->getConfiguration();
+        $configuration->setMetadataCache(new NullAdapter());
+        $configuration->setTypedFieldMapper(new DefaultTypedFieldMapper(['array' => 'simple_array', 'int' => 'string', 'string' => 'text']));
+        $entityManager = new EntityManager($this->entityManager->getConnection(), $configuration);
+
+        $metadata = $entityManager->getClassMetadata(HistoryRecord::class);
+
+        self::assertSame([
+            'workflowName' => 'string',
+            'subjectClass' => 'string',
+            'subjectId' => 'string',
+            'transitionName' => 'string',
+            'from' => 'json',
+            'to' => 'json',
+            'actor' => 'text',
+            'occurredAt' => 'bigint',
+            'comment' => 'text',
+            'hash' => 'string',
+            'hashVersion' => 'smallint',
+            'position' => 'bigint',
+        ], array_combine($metadata->getFieldNames(), array_map($metadata->getTypeOfField(...), $metadata->getFieldNames())));
     }
 
     #[Test]
