@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Baylox\WorkflowHistoryBundle\Tests\Unit\EventListener;
 
+use Baylox\WorkflowHistoryBundle\Actor\ActorResolverInterface;
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppenderInterface;
 use Baylox\WorkflowHistoryBundle\EventListener\RecordTransitionListener;
 use Baylox\WorkflowHistoryBundle\Exception\InvalidArgumentException;
@@ -36,7 +37,7 @@ final class RecordTransitionListenerTest extends TestCase
             transitionName: 'pay',
             from: ['cart', 'review'],
             to: ['paid'],
-            actor: null,
+            actor: 'alice',
             occurredAt: new \DateTimeImmutable('2026-01-15 10:30:00 UTC'),
             comment: $expectedComment,
         ));
@@ -65,14 +66,25 @@ final class RecordTransitionListenerTest extends TestCase
         self::createListener($chainAppender)(self::completedEvent(['workflow_history_comment' => ['Paid by card']]));
     }
 
-    private static function createListener(ChainAppenderInterface $chainAppender): RecordTransitionListener
+    #[Test]
+    public function actorWithAnEmptyNameIsRecordedAsNull(): void
+    {
+        $chainAppender = $this->createMock(ChainAppenderInterface::class);
+        $chainAppender->expects(self::once())->method('append')->with(self::callback(static fn (TransitionRecord $record): bool => null === $record->actor));
+
+        self::createListener($chainAppender, actor: '')(self::completedEvent([]));
+    }
+
+    private static function createListener(ChainAppenderInterface $chainAppender, string $actor = 'alice'): RecordTransitionListener
     {
         $transactionState = self::createStub(TransactionStateInterface::class);
         $transactionState->method('isTransactionActive')->willReturn(true);
         $subjectIdentifier = self::createStub(SubjectIdentifierInterface::class);
         $subjectIdentifier->method('identify')->willReturn([\stdClass::class, '42']);
+        $actorResolver = self::createStub(ActorResolverInterface::class);
+        $actorResolver->method('resolve')->willReturn($actor);
 
-        return new RecordTransitionListener($transactionState, $subjectIdentifier, new MockClock('2026-01-15 10:30:00 UTC'), $chainAppender);
+        return new RecordTransitionListener($transactionState, $subjectIdentifier, $actorResolver, new MockClock('2026-01-15 10:30:00 UTC'), $chainAppender);
     }
 
     /**

@@ -11,7 +11,7 @@
         <field name="transitionName" column="transition_name"/>
         <field name="from" column="from_places"/>
         <field name="to" column="to_places"/>
-        <field name="actor" nullable="true"/>
+        <field name="actor" type="text" nullable="true"/>
         <field name="occurredAt" column="occurred_at" type="bigint"/>
         <field name="comment" type="text" nullable="true"/>
         <field name="hash" length="64"/>
