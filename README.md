@@ -1,6 +1,8 @@
 # Workflow History Bundle
 
 [![CI](https://github.com/Baylox/workflow-history-bundle/actions/workflows/ci.yml/badge.svg)](https://github.com/Baylox/workflow-history-bundle/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/packagist/v/baylox/workflow-history-bundle.svg)](https://packagist.org/packages/baylox/workflow-history-bundle)
+[![PHP](https://img.shields.io/packagist/dependency-v/baylox/workflow-history-bundle/php.svg)](composer.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 This bundle records every transition of `symfony/workflow` in your database: which subject, which transition, from where to where, who, when and why. The records are chained by hashes signed with a key: a console command verifies the chain and reports a record that was changed or deleted.
@@ -51,6 +53,12 @@ $ php bin/console workflow-history:verify
 - Doctrine ORM 3
 - PostgreSQL, MySQL >= 8.0, MariaDB >= 10.6 or SQLite
 
+## How it is tested
+
+Every pull request runs the tests on PHP 8.2 to 8.5 and on Symfony 7.4 and 8, then once more with the oldest dependencies allowed. The integration tests also run on real PostgreSQL, MySQL and MariaDB servers, where two connections compete to write in the chain.
+
+Some of these tests change or delete records, then check that the verification reports it. PHPStan runs at its highest level, and the build fails below 95% of line coverage. All the results are [public](https://github.com/Baylox/workflow-history-bundle/actions/workflows/ci.yml).
+
 ## Installation
 
 Does your application already use workflows? Read [Adding the bundle to an existing application](docs/recording.md#adding-the-bundle-to-an-existing-application) first: once the bundle is installed, a transition applied outside of a transaction throws an exception.
@@ -98,7 +106,7 @@ Until version 1.0, a minor version can change the classes and the configuration.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
 ## License
 
