@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Baylox\WorkflowHistoryBundle\EventListener;
 
+use Baylox\WorkflowHistoryBundle\Actor\ActorResolverInterface;
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppenderInterface;
 use Baylox\WorkflowHistoryBundle\Exception\InvalidArgumentException;
 use Baylox\WorkflowHistoryBundle\Exception\MissingTransactionException;
@@ -21,6 +22,7 @@ final readonly class RecordTransitionListener
     public function __construct(
         private TransactionStateInterface $transactionState,
         private SubjectIdentifierInterface $subjectIdentifier,
+        private ActorResolverInterface $actorResolver,
         private ClockInterface $clock,
         private ChainAppenderInterface $chainAppender,
     ) {
@@ -35,6 +37,7 @@ final readonly class RecordTransitionListener
         }
 
         [$subjectClass, $subjectId] = $this->subjectIdentifier->identify($event->getSubject());
+        $actor = $this->actorResolver->resolve($event);
         /** @var list<string> $from */
         $from = $transition->getFroms();
         /** @var list<string> $to */
@@ -47,7 +50,7 @@ final readonly class RecordTransitionListener
             transitionName: $transition->getName(),
             from: $from,
             to: $to,
-            actor: null,
+            actor: '' === $actor ? null : $actor,
             occurredAt: $this->clock->now(),
             comment: self::comment($event->getContext()),
         ));

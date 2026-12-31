@@ -10,4 +10,4 @@ require dirname(__DIR__).'/vendor/autoload.php';
 
 Deprecation::ignoreDeprecations('https://github.com/doctrine/orm/pull/12780'); // asks for an opt-in that the lowest supported versions lack
 
-(new Filesystem())->remove((new TestKernel('test', true))->getCacheDir());
+(new Filesystem())->remove(dirname((new TestKernel('test', true))->getCacheDir()));

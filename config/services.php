@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
+use Baylox\WorkflowHistoryBundle\Actor\ActorResolverInterface;
+use Baylox\WorkflowHistoryBundle\Actor\TokenActorResolver;
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppender;
 use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
 use Baylox\WorkflowHistoryBundle\Command\VerifyChainCommand;
@@ -60,10 +62,17 @@ return static function (ContainerConfigurator $container): void {
                 service('doctrine'),
             ])
 
+        ->set('baylox_workflow_history.token_actor_resolver', TokenActorResolver::class)
+            ->args([
+                service('security.token_storage')->nullOnInvalid(),
+            ])
+        ->alias(ActorResolverInterface::class, 'baylox_workflow_history.token_actor_resolver')
+
         ->set('baylox_workflow_history.listener.record_transition', RecordTransitionListener::class)
             ->args([
                 service('baylox_workflow_history.repository'),
                 service('baylox_workflow_history.subject_identifier'),
+                service(ActorResolverInterface::class),
                 service('baylox_workflow_history.clock'),
                 service('baylox_workflow_history.chain_appender'),
             ])

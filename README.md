@@ -41,6 +41,19 @@ The record is written as soon as the transition is completed, and is committed o
 - On PostgreSQL, the chain is locked from the transition to the end of the transaction, so keep it short: the other transitions wait, then fail with a `ChainLockedException` once the `lock.timeout` of the bundle is reached.
 - A transition applied with `Workflow::DISABLE_COMPLETED_EVENT` in its context is not recorded.
 
+### Actor
+
+The actor of a transition is the identifier of the authenticated user, read from the token of the Security component: with user switching, it is the user that is impersonated. It is `null` when nobody is authenticated, for instance in a console command or a Messenger worker, and when the application does not use Security.
+
+To find the actor another way, implement `ActorResolverInterface` and declare it under the name of the interface. The resolver receives the event, so it can also read the subject and the context given to `apply()`:
+
+```yaml
+# config/services.yaml
+services:
+    Baylox\WorkflowHistoryBundle\Actor\ActorResolverInterface:
+        class: App\Workflow\ActorResolver
+```
+
 ### Verifying the chain
 
 ```console

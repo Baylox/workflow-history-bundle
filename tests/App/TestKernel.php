@@ -19,6 +19,17 @@ final class TestKernel extends Kernel
 {
     use MicroKernelTrait;
 
+    /**
+     * @param (\Closure(ContainerConfigurator): void)|null $configure
+     */
+    public function __construct(
+        string $environment,
+        bool $debug,
+        private readonly ?\Closure $configure = null,
+    ) {
+        parent::__construct($environment, $debug);
+    }
+
     public function registerBundles(): iterable
     {
         yield new FrameworkBundle();
@@ -73,6 +84,8 @@ final class TestKernel extends Kernel
         $container->services()->set(PayOnceSubmittedListener::class)
             ->args([service('state_machine.order')])
             ->tag('kernel.event_listener', ['event' => 'workflow.completed', 'priority' => 100]);
+
+        ($this->configure ?? static fn () => null)($container);
     }
 
     private function getVarDir(): string

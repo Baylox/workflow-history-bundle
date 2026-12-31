@@ -22,7 +22,6 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpKernel\KernelInterface;
 
@@ -511,8 +510,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     }
 
     #[Test]
-    #[TestWith([null])]
-    #[TestWith([''])]
+    #[DataProvider('optionalTexts')]
     public function optionalTextIsReadBackExactly(?string $text): void
     {
         $record = new TransitionRecord(
@@ -532,6 +530,16 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
 
         self::assertSame($text, $read->toTransitionRecord()->actor);
         self::assertSame($text, $read->toTransitionRecord()->comment);
+    }
+
+    /**
+     * @return iterable<string, array{string|null}>
+     */
+    public static function optionalTexts(): iterable
+    {
+        yield 'no text' => [null];
+        yield 'empty text' => [''];
+        yield 'text longer than 255 characters' => [str_repeat('é', 300)];
     }
 
     #[Test]
