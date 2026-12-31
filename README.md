@@ -14,7 +14,63 @@ A Symfony bundle that automatically records every `symfony/workflow` transition 
 
 ## Installation
 
+```console
+$ composer require baylox/workflow-history-bundle
+```
+
+Symfony Flex registers the bundle, then its `cache:clear` fails because the key that signs the chain has no default value: create the file described in [Configuration](#configuration), then run `php bin/console cache:clear` again. Do not create this file first: the application cannot read it until the bundle is registered.
+
+Without Flex, register the bundle in `config/bundles.php`:
+
+```php
+Baylox\WorkflowHistoryBundle\BayloxWorkflowHistoryBundle::class => ['all' => true],
+```
+
+### History table
+
+The bundle maps its table, `baylox_workflow_history`, on the default entity manager. Create it like the tables of the application, for instance with DoctrineMigrationsBundle:
+
+```console
+$ php bin/console doctrine:migrations:diff
+$ php bin/console doctrine:migrations:migrate
+```
+
+### Database account
+
+The bundle only reads the table and inserts into it. Give the account of the application nothing more, so that the application itself cannot change or delete a record. On PostgreSQL, where `app` is that account:
+
+```sql
+REVOKE ALL ON baylox_workflow_history FROM app;
+GRANT SELECT, INSERT ON baylox_workflow_history TO app;
+```
+
+This only protects the table if the account can neither give itself the other rights nor drop the table: it must not own the table or its schema, belong to the role that owns them, or be a superuser. Let another role run the migrations.
+
 ## Configuration
+
+```yaml
+# config/packages/baylox_workflow_history.yaml
+baylox_workflow_history:
+    # Required. The key that signs the chain, at least 32 bytes long.
+    secret: '%env(WORKFLOW_HISTORY_SECRET)%'
+
+    # How a writer waits for the chain. Only used on PostgreSQL.
+    lock:
+        # Time in ms a writer waits for the chain before it gives up. Minimum: 0.
+        timeout: 5000
+        # Time in ms between two attempts to lock the chain. Minimum: 1.
+        retry_delay: 10
+```
+
+Generate the key, then keep it in an environment variable or in a Symfony secret:
+
+```console
+$ php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+```
+
+Never change the key: with another one, the whole chain is reported as altered. For the same reason, do not reuse `APP_SECRET`. A key that is too short is only refused when it is used: by the first transition, or by the first verification.
+
+A duration read from the environment needs the `int:` processor: `'%env(int:WORKFLOW_HISTORY_LOCK_TIMEOUT)%'`. `retry_delay` cannot be read from the environment before `symfony/config` 7.4.9 and 8.0.9.
 
 ## Usage
 
@@ -62,6 +118,8 @@ $ php bin/console workflow-history:verify
 
 The command reads the whole chain in order of position, as it was when the reading started, and recomputes the hash of every record. It exits with code 0 when the chain is intact. Otherwise it names the first faulty position and why (altered record or hash, missing record, repeated position or position below 1, unknown hash version, unreadable record), and exits with code 65. Any other code means that the verification could not be completed, so a scheduled job can tell a broken chain from a failure.
 
+Run the command regularly, for instance every night, on the primary database: a replica that is late misses the latest records. Alert on 65, and treat any other code than 0 as a verification to run again.
+
 The chain alone cannot reveal that its latest records were deleted. To detect it, keep a copy of the last hash, printed when the chain is intact, outside the database, and pass it to the next verification:
 
 ```console
@@ -79,6 +137,46 @@ On PostgreSQL:
 - Grant `SELECT` on the table itself to the account that verifies: a privilege on each column is not enough.
 - Do not migrate the table during a verification: a migration that takes an `ACCESS EXCLUSIVE` lock, as most `ALTER TABLE` do, waits for the verification to end, and transitions wait behind it. The first transition waits until the migration ends, whatever the `lock.timeout` of the bundle; the others fail once it is reached.
 - Do not verify the chain inside a `REPEATABLE READ` or `SERIALIZABLE` transaction that is already open: if a migration has rewritten the table in the meantime, this transaction sees it as empty, and the verdict is wrong.
+
+## Limits
+
+### What the chain proves
+
+- A change is detectable, not impossible: someone who has both the database and the key can rewrite the chain.
+- Deleting the latest records cannot be detected without the `--expected-hash` option above. An emptied table starts again at position 1 and still verifies.
+- The chain proves that a record has not changed since it was written, not that it describes a real transition.
+
+### On PostgreSQL
+
+- Record the transitions under `READ COMMITTED`, the default isolation level. Under `REPEATABLE READ` or `SERIALIZABLE`, a transition fails when another one was recorded after the first statement of its transaction: with a `ChainConflictException` or, under `SERIALIZABLE`, with a `DeadlockException` of Doctrine DBAL. Replay the whole transaction.
+- A writer waits for the chain inside an open transaction, which keeps the locks the application already holds. `lock.timeout` has no upper bound.
+- A waiting writer sends one query per attempt: about 500 with the default values. A larger `retry_delay` sends fewer, but notices later that the chain is free. An `idle_in_transaction_session_timeout` shorter than `retry_delay` closes the connection during the wait.
+- The wait follows the clock of `symfony/clock`: when a test freezes it with a `MockClock`, the attempts follow one another without any pause.
+
+### On SQLite
+
+One writer at a time is accepted: another one waits, then fails with a `LockWaitTimeoutException` of Doctrine DBAL. Replay the whole transaction.
+
+## Contributing
+
+```console
+$ composer install
+$ composer test      # PHPUnit, on in-memory SQLite
+$ composer phpstan   # PHPStan, level max
+$ composer cs        # PHP-CS-Fixer, @Symfony rules
+$ composer coverage  # PHPUnit with line coverage
+```
+
+`composer coverage` needs Xdebug or PCOV. The CI requires 95 % of line coverage and measures it on PostgreSQL, because the tests of the lock are skipped on SQLite.
+
+The tests drop and create the tables of the database they use. When `DATABASE_URL` is already set in your shell, they use that database instead of SQLite: unset it, or point it to a database that holds nothing else.
+
+To run the integration tests on PostgreSQL:
+
+```console
+$ docker compose up --detach --wait
+$ DATABASE_URL="postgresql://app:app@127.0.0.1:5432/app?serverVersion=16&charset=utf8" vendor/bin/phpunit --testsuite integration
+```
 
 ## License
 
