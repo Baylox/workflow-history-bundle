@@ -7,7 +7,7 @@ namespace Baylox\WorkflowHistoryBundle\Repository;
 interface ChainLockStoreInterface
 {
     /**
-     * Locks the chain until the transaction ends, unless another transaction holds it.
+     * Locks the chain until the transaction ends. Returns false when another transaction holds it, or waits for it if the database cannot tell.
      */
     public function tryLockChain(): bool;
 }
