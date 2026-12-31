@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Tests\Integration\Repository;
 
 use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
+use Baylox\WorkflowHistoryBundle\Exception\NonStrictSqlModeException;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
 use Doctrine\DBAL\Connection;
@@ -13,6 +14,7 @@ use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpKernel\KernelInterface;
@@ -189,6 +191,50 @@ final class MySqlWritersTest extends KernelTestCase
         });
 
         self::assertTrue($locked);
+    }
+
+    #[Test]
+    #[DataProvider('nonStrictSqlModes')]
+    public function recordIsRefusedWhenTheServerCouldShortenIt(string $sqlMode): void
+    {
+        self::connection(self::getContainer()->get('doctrine'))->executeStatement('SET SESSION sql_mode = ?', [$sqlMode]);
+
+        try {
+            $this->writer->insert(self::historyRecord(position: 1));
+            self::fail('The record was not refused.');
+        } catch (NonStrictSqlModeException) {
+            self::assertSame(0, $this->writer->count());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function nonStrictSqlModes(): iterable
+    {
+        yield 'no mode' => [''];
+        yield 'other modes only' => ['NO_ZERO_IN_DATE,NO_ZERO_DATE'];
+    }
+
+    #[Test]
+    #[DataProvider('strictSqlModes')]
+    public function recordIsAcceptedUnderEveryStrictSqlMode(string $sqlMode): void
+    {
+        self::connection(self::getContainer()->get('doctrine'))->executeStatement('SET SESSION sql_mode = ?', [$sqlMode]);
+
+        $this->writer->insert(self::historyRecord(position: 1));
+
+        self::assertSame(1, $this->writer->count());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function strictSqlModes(): iterable
+    {
+        yield 'transactional tables' => ['STRICT_TRANS_TABLES'];
+        yield 'all tables' => ['ANSI,STRICT_ALL_TABLES'];
+        yield 'without backslash escapes' => ['NO_BACKSLASH_ESCAPES,STRICT_TRANS_TABLES'];
     }
 
     private function requireRollbackOnTimeout(bool $enabled): void
