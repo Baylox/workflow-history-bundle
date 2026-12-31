@@ -10,7 +10,7 @@ A Symfony bundle that automatically records every `symfony/workflow` transition 
 - PHP >= 8.2
 - Symfony 7.4 or 8.x
 - Doctrine ORM 3
-- PostgreSQL, MySQL, MariaDB or SQLite. The CI runs on PostgreSQL 16, MySQL 8.4 and MariaDB 11.4. On another database, the chain is not locked while a transition is recorded.
+- PostgreSQL, MySQL, MariaDB or SQLite. The CI runs on PostgreSQL 16, MySQL 8.4 and MariaDB 11.8. On another database, the chain is not locked while a transition is recorded.
 
 ## Installation
 
@@ -160,7 +160,6 @@ On PostgreSQL:
 - Keep the strict SQL mode, which is the default. Without it, the server shortens a value that is too long instead of refusing it: the record no longer matches its hash, and the verification reports it as altered.
 - The other transitions wait up to the `innodb_lock_wait_timeout` of the server, 50 seconds by default, then fail with a `LockWaitTimeoutException` of Doctrine DBAL. When two transactions wait for each other, the server cancels one of them, which fails with a `DeadlockException`. Replay the whole transaction.
 - A deadlock also cancels the savepoints. When the application nests transactions, the rollback of the inner one fails, hides the `DeadlockException` and leaves Doctrine DBAL in a transaction that no longer exists: close the connection before replaying.
-- Since MariaDB 11.6.2, under `REPEATABLE READ`, the default isolation level, a transition also fails when its transaction had already read the database before another one was recorded. Apply the transition first, or use `READ COMMITTED`.
 - Writers lock the first record of the chain. While the table is empty, two transitions recorded at the same time can conflict, and one of them fails.
 - With another driver than PDO, a verification loads the whole table into memory.
 
@@ -192,7 +191,7 @@ $ docker compose up --detach --wait mysql
 $ DATABASE_URL="mysql://app:app@127.0.0.1:3306/app?serverVersion=8.4.0&charset=utf8mb4" vendor/bin/phpunit --testsuite integration
 
 $ docker compose up --detach --wait mariadb
-$ DATABASE_URL="mysql://app:app@127.0.0.1:3307/app?serverVersion=11.4.0-MariaDB&charset=utf8mb4" vendor/bin/phpunit --testsuite integration
+$ DATABASE_URL="mysql://app:app@127.0.0.1:3307/app?serverVersion=11.8.0-MariaDB&charset=utf8mb4" vendor/bin/phpunit --testsuite integration
 ```
 
 ## License

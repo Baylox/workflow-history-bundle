@@ -24,6 +24,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     private const CURSOR = 'baylox_workflow_history_chain';
     private const FETCH_SIZE = 1000;
     private const INTEGER_TYPES = [Types::BIGINT, Types::SMALLINT];
+    private const WITHOUT_SNAPSHOT_ISOLATION = '/*M!110602 SET STATEMENT innodb_snapshot_isolation = OFF FOR */ ';
 
     public function __construct(ManagerRegistry $registry)
     {
@@ -34,18 +35,17 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     {
         $metadata = $this->getClassMetadata();
         $connection = $this->getEntityManager()->getConnection();
-        $query = $connection->createQueryBuilder();
-        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
-            $query->forUpdate();
-        }
-
-        /** @var array{int|numeric-string, string}|false $last */
-        $last = $query
+        $query = $connection->createQueryBuilder()
             ->select($metadata->getColumnName('position'), $metadata->getColumnName('hash'))
             ->from($metadata->getTableName())
             ->orderBy($metadata->getColumnName('position'), 'DESC')
-            ->setMaxResults(1)
-            ->fetchNumeric();
+            ->setMaxResults(1);
+        $sql = $connection->getDatabasePlatform() instanceof AbstractMySQLPlatform
+            ? self::WITHOUT_SNAPSHOT_ISOLATION.$query->forUpdate()->getSQL()
+            : $query->getSQL();
+
+        /** @var array{int|numeric-string, string}|false $last */
+        $last = $connection->fetchNumeric($sql);
         [$position, $hash] = $last ?: [0, null];
 
         return [(int) $position, $hash];
@@ -119,12 +119,12 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     {
         $metadata = $this->getClassMetadata();
         $position = $metadata->getColumnName('position');
-        $connection->createQueryBuilder()
+        $query = $connection->createQueryBuilder()
             ->select($position)
             ->from($metadata->getTableName())
             ->where($position.' = 1')
-            ->forUpdate()
-            ->fetchOne();
+            ->forUpdate();
+        $connection->fetchOne(self::WITHOUT_SNAPSHOT_ISOLATION.$query->getSQL());
     }
 
     private function startWriting(Connection $connection): void

@@ -30,7 +30,7 @@ services:
       retries: 30
 
   mariadb:
-    image: mariadb:11.4
+    image: mariadb:11.8
     profiles: [mariadb]
     environment:
       MARIADB_DATABASE: app
