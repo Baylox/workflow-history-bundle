@@ -46,6 +46,32 @@ final class HmacSha256RecordHasherTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('frozenHashes')]
+    public function hashOfEveryKindOfValueIsFrozen(TransitionRecord $record, string $expectedHash): void
+    {
+        $hasher = new HmacSha256RecordHasher(self::KEY);
+
+        $hash = $hasher->hash($record, null);
+
+        self::assertSame($expectedHash, $hash);
+    }
+
+    /**
+     * @return iterable<string, array{TransitionRecord, string}>
+     */
+    public static function frozenHashes(): iterable
+    {
+        yield 'no actor, no comment and timestamp 0' => [
+            self::record(actor: null, occurredAt: new \DateTimeImmutable('@0'), comment: null),
+            'f5f66789b99ef9d79b5b74482a4bfa409865adf73ea681cba566dd9ecfd6177a',
+        ];
+        yield 'numeric places, no target, negative timestamp and special characters' => [
+            self::record(from: ['9', '10'], to: [], occurredAt: new \DateTimeImmutable('@-1'), comment: "<a href=\"#\">l'été</a> & \t\u{2028}😀"),
+            '38c368c104f89a7fd554502f7099ef81308ca20c9b6bb0f07641f50ce9eb5d69',
+        ];
+    }
+
+    #[Test]
     public function placeOrderDoesNotChangeTheHash(): void
     {
         $hasher = new HmacSha256RecordHasher(self::KEY);
