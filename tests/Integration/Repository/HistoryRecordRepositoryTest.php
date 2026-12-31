@@ -53,7 +53,6 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     protected function tearDown(): void
     {
         $this->otherKernel?->shutdown();
-        $this->entityManager->getConnection()->executeStatement('DROP TABLE IF EXISTS baylox_workflow_history');
 
         parent::tearDown();
     }
@@ -315,83 +314,184 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     }
 
     #[Test]
-    public function recordsFromAPositionAreReadInOrderUpToTheLimit(): void
+    public function wholeTableIsReadInOrderOfPosition(): void
     {
-        foreach ([4, 2, 5, 1, 3] as $position) {
-            $this->repository->insert(self::historyRecord(position: $position, hash: str_repeat((string) $position, 64)));
+        foreach ([4, -3, 0, 2] as $position) {
+            $this->repository->insert(self::historyRecord(position: $position, hash: str_repeat((string) abs($position), 64)));
         }
 
-        $records = iterator_to_array($this->repository->recordsFrom(2, 3), false);
+        $records = $this->readRecords();
 
         self::assertEquals([
+            self::historyRecord(position: -3, hash: str_repeat('3', 64)),
+            self::historyRecord(position: 0, hash: str_repeat('0', 64)),
             self::historyRecord(position: 2, hash: str_repeat('2', 64)),
-            self::historyRecord(position: 3, hash: str_repeat('3', 64)),
             self::historyRecord(position: 4, hash: str_repeat('4', 64)),
         ], $records);
     }
 
     #[Test]
-    public function firstBatchStartsAtTheLowestPositionWhateverItIs(): void
+    public function chainIsReadAsItWasWhenTheReadingStarted(): void
     {
-        foreach ([1, -3, 0, 2] as $position) {
-            $this->repository->insert(self::historyRecord(position: $position));
-        }
+        $this->otherWriter();
+        $otherConnection = $this->otherConnection();
+        $otherConnection->executeStatement("SET lock_timeout = '1s'");
+        $this->insertRecords(1500);
 
-        $positions = array_map(static fn (HistoryRecord $record): int => $record->getPosition(), iterator_to_array($this->repository->recordsFrom(null, 3), false));
+        $actors = $this->repository->read(static function (iterable $records) use ($otherConnection): array {
+            $actors = [];
+            foreach ($records as $record) {
+                if ([] === $actors) {
+                    $otherConnection->executeStatement("UPDATE baylox_workflow_history SET actor = 'mallory' WHERE position = 1500");
+                    $otherConnection->executeStatement('DELETE FROM baylox_workflow_history WHERE position = 1400');
+                }
+                $actors[] = $record->toTransitionRecord()->actor;
+            }
 
-        self::assertSame([-3, 0, 1], $positions);
+            return $actors;
+        });
+
+        self::assertSame(array_fill(0, 1500, 'alice'), $actors);
     }
 
     #[Test]
-    #[TestWith([2, false], 'batch shorter than the chain')]
-    #[TestWith([3, false], 'batch as long as the chain')]
-    #[TestWith([10, false], 'batch longer than the chain')]
-    #[TestWith([2, true], 'values fetched as strings')]
-    public function recordWithoutAPositionIsReportedBeforeAnyOtherIsRead(int $limit, bool $valuesFetchedAsStrings): void
+    public function tableRewrittenWhileTheReadingWaitsUnderRepeatableReadIsReadEntirely(): void
     {
-        foreach ([1, 2, 3] as $position) {
-            $this->repository->insert(self::historyRecord(position: $position));
-        }
-        $this->recreateTableFrom('SELECT * FROM baylox_workflow_history');
-        $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET position = NULL WHERE position = 3');
-        self::fetchValuesAsStrings($this->entityManager->getConnection(), $valuesFetchedAsStrings);
-        $read = [];
+        $this->skipUnlessPostgreSQL();
+        $this->insertRecords(3);
+        $this->entityManager->getConnection()->executeStatement("SET default_transaction_isolation = 'repeatable read'");
+        $rewriting = $this->rewriteTableOnceAnotherSessionWaitsForIt();
+
+        $records = $this->readRecords();
+
+        self::assertSame(0, pclose($rewriting));
+        self::assertSame([1, 2, 3], self::positions($records));
+    }
+
+    #[Test]
+    public function readingLeavesTheSerializableLevelInItsOwnTransactionOnly(): void
+    {
+        $this->skipUnlessPostgreSQL();
+        $connection = $this->entityManager->getConnection();
+        $connection->executeStatement("SET default_transaction_isolation = 'serializable'");
+        $isolationLevel = static fn (): mixed => $connection->fetchOne('SHOW transaction_isolation');
+
+        $ownLevel = $this->repository->read($isolationLevel);
+        $surroundingLevel = $connection->transactional(function () use ($isolationLevel): mixed {
+            $this->repository->count();
+
+            return $this->repository->read($isolationLevel);
+        });
+
+        self::assertSame('repeatable read', $ownLevel);
+        self::assertSame('serializable', $surroundingLevel);
+    }
+
+    #[Test]
+    public function readingLeavesTheSurroundingTransactionUsable(): void
+    {
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+        $this->insertRecords(2);
+
+        $firstPosition = $this->repository->read(self::firstPosition(...));
+        $records = $this->readRecords();
+        $connection->commit();
+
+        self::assertSame(1, $firstPosition);
+        self::assertSame([1, 2], self::positions($records));
+        self::assertSame(2, $this->repository->count());
+    }
+
+    #[Test]
+    public function readingThatFailsReleasesTheTable(): void
+    {
+        $this->insertRecords(2);
+        $connection = $this->entityManager->getConnection();
+        $unfinished = null;
         $caught = null;
 
         try {
-            foreach ($this->repository->recordsFrom(null, $limit) as $record) {
-                $read[] = $record->getPosition();
-            }
-        } catch (UnreadableRecordException $caught) {
-        }
+            $this->repository->read(static function (iterable $records) use (&$unfinished): never {
+                $unfinished = $records;
 
-        self::assertSame([], $read);
-        self::assertInstanceOf(ExceptionInterface::class, $caught);
-        self::assertSame(0, $caught->position);
-        self::assertSame('The record at position 0 of the history chain cannot be read.', $caught->getMessage());
+                throw new \RuntimeException('Failure at position '.self::firstPosition($records));
+            });
+        } catch (\RuntimeException $caught) {
+        }
+        $connection->executeStatement('DROP TABLE baylox_workflow_history');
+
+        self::assertSame('Failure at position 1', $caught->getMessage());
+        self::assertFalse($connection->isTransactionActive());
+        self::assertFalse($connection->createSchemaManager()->tablesExist(['baylox_workflow_history']));
     }
 
     #[Test]
-    public function nextBatchIsReadFromAPositionColumnWithoutADeclaredType(): void
+    public function failureOfTheDatabaseIsNotTakenForTheEndOfTheChain(): void
     {
-        foreach ([1, 2, 3] as $position) {
-            $this->repository->insert(self::historyRecord(position: $position));
+        $connection = $this->entityManager->getConnection();
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            self::markTestSkipped('Only run on SQLite.');
         }
-        $this->recreateTableFrom('SELECT workflow_name, subject_class, subject_id, transition_name, from_places, to_places, actor, occurred_at, comment, hash, hash_version, +position AS position FROM baylox_workflow_history');
+        $this->insertRecords(3);
+        $connection->executeStatement('CREATE TEMPORARY VIEW baylox_workflow_history AS SELECT * FROM main.baylox_workflow_history WHERE position < 3 OR json(hash)');
 
-        $positions = array_map(static fn (HistoryRecord $record): int => $record->getPosition(), iterator_to_array($this->repository->recordsFrom(2, 10), false));
+        $this->expectException(DriverException::class);
+        $this->expectExceptionMessage('malformed JSON');
 
-        self::assertSame([2, 3], $positions);
+        $this->readRecords();
     }
 
     #[Test]
-    public function nothingIsReadPastTheLastPosition(): void
+    public function recordsAreNotHeldTogetherInPhpMemory(): void
     {
-        $this->repository->insert(self::historyRecord(position: 1));
+        $this->insertRecords(8);
+        $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET comment = ?', [str_repeat('x', 2 ** 20)]);
+        memory_reset_peak_usage();
+        $memoryBefore = memory_get_usage();
 
-        $records = iterator_to_array($this->repository->recordsFrom(2, 10), false);
+        $count = $this->repository->read(static fn (iterable $records): int => iterator_count($records));
 
-        self::assertSame([], $records);
+        self::assertSame(8, $count);
+        self::assertLessThan(4 * 2 ** 20, memory_get_peak_usage() - $memoryBefore);
+    }
+
+    #[Test]
+    public function recordWithoutAPositionIsReported(): void
+    {
+        $this->insertRecords(3);
+        $this->recreateTableFrom('SELECT * FROM baylox_workflow_history');
+        $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET position = NULL WHERE position = 3');
+
+        $this->expectException(UnreadableRecordException::class);
+        $this->expectExceptionMessage('The record at position 0 of the history chain cannot be read.');
+
+        $this->readRecords();
+    }
+
+    #[Test]
+    #[DataProvider('valuesThatAreNotIntegers')]
+    public function valueThatIsNotAnExactIntegerIsReported(string $column, string $type, string $value): void
+    {
+        $this->insertRecords(1);
+        $columns = str_replace($column, 'CAST('.$column.' AS '.$type.') AS '.$column, 'position, workflow_name, subject_class, subject_id, transition_name, from_places, to_places, actor, occurred_at, comment, hash, hash_version');
+        $this->recreateTableFrom('SELECT '.$columns.' FROM baylox_workflow_history');
+        $this->entityManager->getConnection()->executeStatement('UPDATE baylox_workflow_history SET '.$column.' = '.$value);
+
+        $this->expectException(UnreadableRecordException::class);
+
+        $this->readRecords();
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function valuesThatAreNotIntegers(): iterable
+    {
+        yield 'position padded with zeros' => ['position', 'TEXT', "'01'"];
+        yield 'position beyond the integers' => ['position', 'DOUBLE PRECISION', '1e30'];
+        yield 'date followed by text' => ['occurred_at', 'TEXT', "'1768473000x'"];
+        yield 'hash version with decimals' => ['hash_version', 'DOUBLE PRECISION', '1.5'];
     }
 
     #[Test]
@@ -402,7 +502,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         $this->repository->insert($historyRecord);
         self::fetchValuesAsStrings($this->entityManager->getConnection(), $valuesFetchedAsStrings);
 
-        $records = iterator_to_array($this->repository->recordsFrom(null, 10), false);
+        $records = $this->readRecords();
 
         self::assertEquals([$historyRecord], $records);
         self::assertSame(1, $records[0]->getPosition());
@@ -426,7 +526,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         );
         $this->repository->insert(new HistoryRecord(1, $record, str_repeat('ab', 32), 1));
 
-        [$read] = iterator_to_array($this->repository->recordsFrom(null, 10), false);
+        [$read] = $this->readRecords();
 
         self::assertSame($text, $read->toTransitionRecord()->actor);
         self::assertSame($text, $read->toTransitionRecord()->comment);
@@ -443,7 +543,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         $this->expectException(UnreadableRecordException::class);
         $this->expectExceptionMessage('The record at position 1 of the history chain cannot be read.');
 
-        iterator_to_array($this->repository->recordsFrom(null, 10), false);
+        $this->readRecords();
     }
 
     #[Test]
@@ -451,7 +551,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
     {
         $this->repository->insert(self::historyRecord(position: 1));
 
-        iterator_to_array($this->repository->recordsFrom(null, 10), false);
+        $this->readRecords();
 
         self::assertSame([], $this->entityManager->getUnitOfWork()->getIdentityMap());
     }
@@ -468,9 +568,11 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         $caught = null;
 
         try {
-            foreach ($this->repository->recordsFrom(null, 10) as $record) {
-                $read[] = $record->getPosition();
-            }
+            $this->repository->read(static function (iterable $records) use (&$read): void {
+                foreach ($records as $record) {
+                    $read[] = $record->getPosition();
+                }
+            });
         } catch (UnreadableRecordException $caught) {
         }
 
@@ -493,6 +595,70 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         yield 'JSON null' => ['null'];
         yield 'empty string' => [''];
         yield 'JSON object' => ['{"place": "cart"}'];
+    }
+
+    /**
+     * @return list<HistoryRecord>
+     */
+    private function readRecords(): array
+    {
+        return $this->repository->read(static fn (iterable $records): array => iterator_to_array($records, false));
+    }
+
+    /**
+     * @param iterable<HistoryRecord> $records
+     */
+    private static function firstPosition(iterable $records): ?int
+    {
+        foreach ($records as $record) {
+            return $record->getPosition();
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<HistoryRecord> $records
+     *
+     * @return list<int>
+     */
+    private static function positions(array $records): array
+    {
+        return array_map(static fn (HistoryRecord $record): int => $record->getPosition(), $records);
+    }
+
+    private function insertRecords(int $count): void
+    {
+        $this->repository->transactional(function () use ($count): void {
+            foreach (range(1, $count) as $position) {
+                $this->repository->insert(self::historyRecord(position: $position));
+            }
+        });
+    }
+
+    /**
+     * @return resource
+     */
+    private function rewriteTableOnceAnotherSessionWaitsForIt()
+    {
+        $script = <<<'PHP'
+            require $argv[1];
+            $connection = Doctrine\DBAL\DriverManager::getConnection((new Doctrine\DBAL\Tools\DsnParser(['postgresql' => 'pdo_pgsql']))->parse(getenv('DATABASE_URL')));
+            $connection->beginTransaction();
+            $connection->executeStatement('ALTER TABLE baylox_workflow_history ALTER COLUMN hash_version TYPE INTEGER');
+            echo "rewritten\n";
+            $deadline = time() + 10;
+            while (false === $connection->fetchOne('SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid))')) {
+                time() < $deadline || exit(1);
+                usleep(10000);
+            }
+            $connection->commit();
+            PHP;
+        $process = popen(implode(' ', array_map(escapeshellarg(...), [\PHP_BINARY, '-r', $script, '--', \dirname(__DIR__, 3).'/vendor/autoload.php'])), 'r');
+        self::assertIsResource($process);
+        self::assertSame("rewritten\n", fgets($process));
+
+        return $process;
     }
 
     /**
@@ -549,11 +715,16 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         $writer->insert(self::historyRecord(position: $lastPosition + 1));
     }
 
-    private function otherWriter(): HistoryRecordRepository
+    private function skipUnlessPostgreSQL(): void
     {
         if (!$this->entityManager->getConnection()->getDatabasePlatform() instanceof PostgreSQLPlatform) {
-            self::markTestSkipped('The chain is only locked on PostgreSQL.');
+            self::markTestSkipped('Only run on PostgreSQL.');
         }
+    }
+
+    private function otherWriter(): HistoryRecordRepository
+    {
+        $this->skipUnlessPostgreSQL();
         $this->otherKernel = self::createKernel();
         $this->otherKernel->boot();
         $registry = $this->otherKernel->getContainer()->get('doctrine');
