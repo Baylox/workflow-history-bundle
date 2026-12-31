@@ -130,7 +130,7 @@ The chain is then also reported as broken when no record has this hash. Records 
 
 Run the verification outside of any open transaction. Inside one, it reads the chain as this transaction sees it, which can be older than the latest transitions. On PostgreSQL, with DBAL 3 and without savepoints, a verification that fails there also forces the transaction to be rolled back.
 
-On SQLite, use the WAL journal mode, and retry a transition that fails because another one was recorded at the same time. In the other modes, a transition recorded during a verification waits for the verification to end. If it waits longer than its busy timeout, it fails and can leave its connection inside an open transaction: restart the process, because what it writes afterwards is lost and, until then, the other processes can neither record a transition nor verify the chain.
+On SQLite, use the WAL journal mode. In the other modes, a transition recorded during a verification waits for the verification to end. If it waits longer than its busy timeout, it fails and can leave its connection inside an open transaction: restart the process, because what it writes afterwards is lost and, until then, the other processes can neither record a transition nor verify the chain.
 
 On PostgreSQL:
 
@@ -155,7 +155,7 @@ On PostgreSQL:
 
 ### On SQLite
 
-One writer at a time is accepted: another one waits, then fails with a `LockWaitTimeoutException` of Doctrine DBAL. Replay the whole transaction.
+One transaction writes at a time: the others wait before they read the end of the chain. A transition fails with a `LockWaitTimeoutException` of Doctrine DBAL once the busy timeout of its connection is reached, or at once when its transaction had already read the database before another one wrote to it. To avoid the latter, apply the transition first; otherwise, replay the whole transaction.
 
 ## Contributing
 

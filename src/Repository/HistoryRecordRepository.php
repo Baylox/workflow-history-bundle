@@ -77,6 +77,8 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     {
         $connection = $this->getEntityManager()->getConnection();
         if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $this->startWriting($connection);
+
             return true;
         }
 
@@ -96,6 +98,14 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         } finally {
             $rows->free();
         }
+    }
+
+    private function startWriting(Connection $connection): void
+    {
+        $metadata = $this->getClassMetadata();
+        $table = $metadata->getTableName();
+        $columns = implode(', ', $metadata->getColumnNames());
+        $connection->executeStatement('INSERT INTO '.$table.' ('.$columns.') SELECT '.$columns.' FROM '.$table.' WHERE 1 = 0');
     }
 
     /**
