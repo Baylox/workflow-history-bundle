@@ -6,6 +6,9 @@ namespace Baylox\WorkflowHistoryBundle\Entity;
 
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 
+/**
+ * @final
+ */
 class HistoryRecord
 {
     private readonly string $workflowName;
@@ -20,6 +23,9 @@ class HistoryRecord
     private readonly int $occurredAt;
     private readonly ?string $comment;
 
+    /**
+     * @internal
+     */
     public function __construct(
         private readonly int $position,
         TransitionRecord $record,

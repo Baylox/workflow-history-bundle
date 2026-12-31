@@ -11,6 +11,9 @@ use Baylox\WorkflowHistoryBundle\Exception\InvalidRecordException;
 use Baylox\WorkflowHistoryBundle\Exception\NonStrictSqlModeException;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 
+/**
+ * @internal
+ */
 interface ChainAppenderInterface
 {
     /**

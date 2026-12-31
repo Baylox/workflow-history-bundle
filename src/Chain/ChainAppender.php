@@ -9,6 +9,9 @@ use Baylox\WorkflowHistoryBundle\Hashing\RecordHasherInterface;
 use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepositoryInterface;
 
+/**
+ * @internal
+ */
 final readonly class ChainAppender implements ChainAppenderInterface
 {
     public function __construct(

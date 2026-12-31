@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Baylox\WorkflowHistoryBundle\Exception;
 
+/**
+ * @internal
+ */
 final class UnreadableRecordException extends \UnexpectedValueException implements ExceptionInterface
 {
     public function __construct(

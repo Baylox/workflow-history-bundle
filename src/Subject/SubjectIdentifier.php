@@ -8,6 +8,9 @@ use Baylox\WorkflowHistoryBundle\Exception\UnidentifiableSubjectException;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\Persistence\ManagerRegistry;
 
+/**
+ * @internal
+ */
 final readonly class SubjectIdentifier implements SubjectIdentifierInterface
 {
     public function __construct(

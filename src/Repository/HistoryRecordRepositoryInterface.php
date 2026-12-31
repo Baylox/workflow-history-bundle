@@ -8,6 +8,9 @@ use Baylox\WorkflowHistoryBundle\Entity\HistoryRecord;
 use Baylox\WorkflowHistoryBundle\Exception\ChainConflictException;
 use Baylox\WorkflowHistoryBundle\Exception\NonStrictSqlModeException;
 
+/**
+ * @internal
+ */
 interface HistoryRecordRepositoryInterface
 {
     /**

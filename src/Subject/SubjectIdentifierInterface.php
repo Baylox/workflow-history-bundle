@@ -6,6 +6,9 @@ namespace Baylox\WorkflowHistoryBundle\Subject;
 
 use Baylox\WorkflowHistoryBundle\Exception\UnidentifiableSubjectException;
 
+/**
+ * @internal
+ */
 interface SubjectIdentifierInterface
 {
     /**

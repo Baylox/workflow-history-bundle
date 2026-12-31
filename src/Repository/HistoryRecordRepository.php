@@ -20,6 +20,8 @@ use Doctrine\Persistence\ManagerRegistry;
 
 /**
  * @extends ServiceEntityRepository<HistoryRecord>
+ *
+ * @internal
  */
 final class HistoryRecordRepository extends ServiceEntityRepository implements HistoryRecordRepositoryInterface, ChainLockStoreInterface, ChainReaderInterface, TransactionStateInterface
 {

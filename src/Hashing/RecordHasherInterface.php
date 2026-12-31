@@ -10,6 +10,8 @@ use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
 /**
  * A released implementation must never change its output: existing chains are verified with it.
  * A new format or algorithm is a new implementation with a new version.
+ *
+ * @internal
  */
 interface RecordHasherInterface
 {

@@ -7,6 +7,9 @@ namespace Baylox\WorkflowHistoryBundle\Actor;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Workflow\Event\CompletedEvent;
 
+/**
+ * @internal
+ */
 final readonly class TokenActorResolver implements ActorResolverInterface
 {
     public function __construct(

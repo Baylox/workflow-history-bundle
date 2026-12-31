@@ -9,6 +9,8 @@ use Baylox\WorkflowHistoryBundle\Exception\InvalidRecordException;
 final readonly class TransitionRecord
 {
     /**
+     * @internal
+     *
      * @param list<string> $from
      * @param list<string> $to
      *

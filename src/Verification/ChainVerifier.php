@@ -11,6 +11,9 @@ use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Baylox\WorkflowHistoryBundle\Hashing\RecordHasherInterface;
 use Baylox\WorkflowHistoryBundle\Repository\ChainReaderInterface;
 
+/**
+ * @internal
+ */
 final readonly class ChainVerifier implements ChainVerifierInterface
 {
     /** @var array<int, RecordHasherInterface> */
