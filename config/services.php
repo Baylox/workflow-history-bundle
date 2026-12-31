@@ -7,6 +7,7 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 use Baylox\WorkflowHistoryBundle\Actor\ActorResolverInterface;
 use Baylox\WorkflowHistoryBundle\Actor\TokenActorResolver;
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppender;
+use Baylox\WorkflowHistoryBundle\Chain\ChainAppenderInterface;
 use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
 use Baylox\WorkflowHistoryBundle\Command\VerifyChainCommand;
 use Baylox\WorkflowHistoryBundle\EventListener\RecordTransitionListener;
@@ -40,6 +41,7 @@ return static function (ContainerConfigurator $container): void {
             ])
 
         ->set('baylox_workflow_history.chain_appender', ChainAppender::class)
+            ->lazy(ChainAppenderInterface::class)
             ->args([
                 service('baylox_workflow_history.repository'),
                 service('baylox_workflow_history.hasher'),

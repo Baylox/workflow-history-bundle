@@ -24,33 +24,27 @@ use Symfony\Component\DependencyInjection\Reference;
 final class BayloxWorkflowHistoryBundleTest extends TestCase
 {
     private const SECRET = 'a-32-byte-key-for-the-unit-tests';
-    private const SECRET_INFO = 'The key that signs the history chain: at least 32 bytes, for instance the output of bin2hex(random_bytes(32)). Do not reuse APP_SECRET: changing the key makes the existing chain unverifiable.';
 
     protected function tearDown(): void
     {
         Clock::set(new NativeClock());
     }
 
-    /**
-     * @param array<string, mixed> $config
-     */
     #[Test]
-    #[DataProvider('missingSecrets')]
-    public function bundleRefusesToBootWithoutItsOwnSecret(array $config, string $expectedMessage): void
+    public function secretIsReadFromItsOwnEnvironmentVariableByDefault(): void
     {
-        $this->expectException(InvalidConfigurationException::class);
-        $this->expectExceptionMessage($expectedMessage);
+        $container = self::loadExtension([]);
 
-        self::processConfiguration($config);
+        self::assertSame('%env(WORKFLOW_HISTORY_SECRET)%', $container->getDefinition('baylox_workflow_history.hasher')->getArgument(0));
     }
 
-    /**
-     * @return iterable<string, array{array<string, mixed>, string}>
-     */
-    public static function missingSecrets(): iterable
+    #[Test]
+    public function emptySecretIsRefused(): void
     {
-        yield 'no secret' => [[], 'The child config "secret" under "baylox_workflow_history" must be configured: '.self::SECRET_INFO];
-        yield 'empty secret' => [['secret' => ''], 'The path "baylox_workflow_history.secret" cannot contain an empty value, but got "".'];
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('The path "baylox_workflow_history.secret" cannot contain an empty value, but got "".');
+
+        self::processConfiguration(['secret' => '']);
     }
 
     /**

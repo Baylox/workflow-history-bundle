@@ -21,7 +21,7 @@ final class BayloxWorkflowHistoryBundle extends AbstractBundle
             ->children()
                 ->stringNode('secret')
                     ->info('The key that signs the history chain: at least '.HmacSha256RecordHasher::MINIMUM_KEY_BYTES.' bytes, for instance the output of bin2hex(random_bytes(32)). Do not reuse APP_SECRET: changing the key makes the existing chain unverifiable.')
-                    ->isRequired()
+                    ->defaultValue('%env(WORKFLOW_HISTORY_SECRET)%')
                     ->cannotBeEmpty()
                 ->end()
                 ->arrayNode('lock')

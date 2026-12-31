@@ -18,13 +18,21 @@ A Symfony bundle that automatically records every `symfony/workflow` transition 
 $ composer require baylox/workflow-history-bundle
 ```
 
-Symfony Flex registers the bundle, then its `cache:clear` fails because the key that signs the chain has no default value: create the file described in [Configuration](#configuration), then run `php bin/console cache:clear` again. Do not create this file first: the application cannot read it until the bundle is registered.
-
-Without Flex, register the bundle in `config/bundles.php`:
+Symfony Flex registers the bundle. Without Flex, register it in `config/bundles.php`:
 
 ```php
 Baylox\WorkflowHistoryBundle\BayloxWorkflowHistoryBundle::class => ['all' => true],
 ```
+
+### Key
+
+Generate the key that signs the chain, then keep it in the `WORKFLOW_HISTORY_SECRET` environment variable or in a Symfony secret of the same name:
+
+```console
+$ php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+```
+
+Never change the key: with another one, the whole chain is reported as altered. For the same reason, do not reuse `APP_SECRET`. A key that is missing or too short is only reported when it is used, by the transitions and by the verification.
 
 ### History table
 
@@ -50,10 +58,12 @@ This only protects the table if the account can neither give itself the other ri
 
 ## Configuration
 
+The bundle works without any configuration file. These are the default values:
+
 ```yaml
 # config/packages/baylox_workflow_history.yaml
 baylox_workflow_history:
-    # Required. The key that signs the chain, at least 32 bytes long.
+    # The key that signs the chain, at least 32 bytes long.
     secret: '%env(WORKFLOW_HISTORY_SECRET)%'
 
     # How a writer waits for the chain. Not used on SQLite.
@@ -63,14 +73,6 @@ baylox_workflow_history:
         # Time in ms between two attempts to lock the chain. Minimum: 1.
         retry_delay: 10
 ```
-
-Generate the key, then keep it in an environment variable or in a Symfony secret:
-
-```console
-$ php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
-```
-
-Never change the key: with another one, the whole chain is reported as altered. For the same reason, do not reuse `APP_SECRET`. A key that is too short is only refused when it is used: by the first transition, or by the first verification.
 
 A duration read from the environment needs the `int:` processor: `'%env(int:WORKFLOW_HISTORY_LOCK_TIMEOUT)%'`. `retry_delay` cannot be read from the environment before `symfony/config` 7.4.9 and 8.0.9.
 
