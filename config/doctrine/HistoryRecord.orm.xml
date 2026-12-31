@@ -8,16 +8,16 @@
             <index name="baylox_workflow_history_subject_idx" columns="subject_class,subject_id"/>
         </indexes>
         <id name="position" type="bigint"/>
-        <field name="workflowName" column="workflow_name"/>
-        <field name="subjectClass" column="subject_class"/>
-        <field name="subjectId" column="subject_id"/>
-        <field name="transitionName" column="transition_name"/>
-        <field name="from" column="from_places"/>
-        <field name="to" column="to_places"/>
+        <field name="workflowName" column="workflow_name" type="string" length="255"/>
+        <field name="subjectClass" column="subject_class" type="string" length="255"/>
+        <field name="subjectId" column="subject_id" type="string" length="255"/>
+        <field name="transitionName" column="transition_name" type="string" length="255"/>
+        <field name="from" column="from_places" type="json"/>
+        <field name="to" column="to_places" type="json"/>
         <field name="actor" type="text" nullable="true"/>
         <field name="occurredAt" column="occurred_at" type="bigint"/>
         <field name="comment" type="text" nullable="true"/>
-        <field name="hash" length="64"/>
+        <field name="hash" type="string" length="64"/>
         <field name="hashVersion" column="hash_version" type="smallint"/>
     </entity>
 </doctrine-mapping>
