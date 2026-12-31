@@ -25,7 +25,7 @@ final class BayloxWorkflowHistoryBundle extends AbstractBundle
                     ->cannotBeEmpty()
                 ->end()
                 ->arrayNode('lock')
-                    ->info('How a writer waits for the chain. Only used on PostgreSQL.')
+                    ->info('How a writer waits for the chain. Not used on SQLite.')
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->integerNode('timeout')
