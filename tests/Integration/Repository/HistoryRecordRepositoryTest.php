@@ -100,7 +100,7 @@ final class HistoryRecordRepositoryTest extends KernelTestCase
         }
 
         self::assertInstanceOf(ExceptionInterface::class, $caught);
-        self::assertSame('Position 2 of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on other platforms, the bundle does not lock the chain yet. Retry the whole transaction.', $caught->getMessage());
+        self::assertSame('Position 2 of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on a platform the bundle does not support, the chain is not locked. Retry the whole transaction.', $caught->getMessage());
         self::assertInstanceOf(UniqueConstraintViolationException::class, $caught->getPrevious());
         $this->entityManager->clear();
         self::assertEquals($first, $this->entityManager->find(HistoryRecord::class, 2));

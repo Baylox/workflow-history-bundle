@@ -10,6 +10,7 @@ use Baylox\WorkflowHistoryBundle\Exception\UnreadableRecordException;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\ConversionException;
 use Doctrine\DBAL\Types\Types;
@@ -32,9 +33,14 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     public function lastPositionAndHash(): array
     {
         $metadata = $this->getClassMetadata();
+        $connection = $this->getEntityManager()->getConnection();
+        $query = $connection->createQueryBuilder();
+        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            $query->forUpdate();
+        }
 
         /** @var array{int|numeric-string, string}|false $last */
-        $last = $this->getEntityManager()->getConnection()->createQueryBuilder()
+        $last = $query
             ->select($metadata->getColumnName('position'), $metadata->getColumnName('hash'))
             ->from($metadata->getTableName())
             ->orderBy($metadata->getColumnName('position'), 'DESC')
@@ -59,7 +65,7 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         try {
             $this->getEntityManager()->getConnection()->insert($metadata->getTableName(), $row, $types);
         } catch (UniqueConstraintViolationException $exception) {
-            throw new ChainConflictException('Position '.$historyRecord->getPosition().' of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on other platforms, the bundle does not lock the chain yet. Retry the whole transaction.', previous: $exception);
+            throw new ChainConflictException('Position '.$historyRecord->getPosition().' of the history chain is already taken. Another writer most likely appended first: on PostgreSQL, the transaction isolation level is stricter than READ COMMITTED; on a platform the bundle does not support, the chain is not locked. Retry the whole transaction.', previous: $exception);
         }
     }
 
@@ -80,13 +86,18 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     public function tryLockChain(): bool
     {
         $connection = $this->getEntityManager()->getConnection();
-        if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
-            $this->startWriting($connection);
-
-            return true;
+        $platform = $connection->getDatabasePlatform();
+        if ($platform instanceof PostgreSQLPlatform) {
+            return false !== $connection->fetchOne('SELECT 1 WHERE pg_try_advisory_xact_lock(?)', [crc32($this->getClassMetadata()->getTableName())]);
         }
 
-        return false !== $connection->fetchOne('SELECT 1 WHERE pg_try_advisory_xact_lock(?)', [crc32($this->getClassMetadata()->getTableName())]);
+        if ($platform instanceof AbstractMySQLPlatform) {
+            $this->lockFirstRecord($connection);
+        } else {
+            $this->startWriting($connection);
+        }
+
+        return true;
     }
 
     public function read(\Closure $operation): mixed
@@ -102,6 +113,18 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         } finally {
             $rows->free();
         }
+    }
+
+    private function lockFirstRecord(Connection $connection): void
+    {
+        $metadata = $this->getClassMetadata();
+        $position = $metadata->getColumnName('position');
+        $connection->createQueryBuilder()
+            ->select($position)
+            ->from($metadata->getTableName())
+            ->where($position.' = 1')
+            ->forUpdate()
+            ->fetchOne();
     }
 
     private function startWriting(Connection $connection): void
