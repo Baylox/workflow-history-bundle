@@ -14,6 +14,6 @@ class GeneratedIdSubject
     #[ORM\Column]
     public ?int $id = null;
 
-    #[ORM\Column]
-    public string $name = '';
+    #[ORM\Column(nullable: true)]
+    public ?string $marking = null;
 }

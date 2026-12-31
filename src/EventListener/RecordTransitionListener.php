@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Baylox\WorkflowHistoryBundle\EventListener;
+
+use Baylox\WorkflowHistoryBundle\Chain\ChainAppenderInterface;
+use Baylox\WorkflowHistoryBundle\Exception\MissingTransactionException;
+use Baylox\WorkflowHistoryBundle\Record\TransitionRecord;
+use Baylox\WorkflowHistoryBundle\Repository\TransactionStateInterface;
+use Baylox\WorkflowHistoryBundle\Subject\SubjectIdentifierInterface;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Workflow\Event\CompletedEvent;
+use Symfony\Component\Workflow\Transition;
+
+final readonly class RecordTransitionListener
+{
+    public function __construct(
+        private TransactionStateInterface $transactionState,
+        private SubjectIdentifierInterface $subjectIdentifier,
+        private ClockInterface $clock,
+        private ChainAppenderInterface $chainAppender,
+    ) {
+    }
+
+    public function __invoke(CompletedEvent $event): void
+    {
+        $transition = $event->getTransition();
+        \assert($transition instanceof Transition);
+        if (!$this->transactionState->isTransactionActive()) {
+            throw new MissingTransactionException($event->getWorkflowName(), $transition->getName());
+        }
+
+        [$subjectClass, $subjectId] = $this->subjectIdentifier->identify($event->getSubject());
+        /** @var list<string> $from */
+        $from = $transition->getFroms();
+        /** @var list<string> $to */
+        $to = $transition->getTos();
+
+        $this->chainAppender->append(new TransitionRecord(
+            workflowName: $event->getWorkflowName(),
+            subjectClass: $subjectClass,
+            subjectId: $subjectId,
+            transitionName: $transition->getName(),
+            from: $from,
+            to: $to,
+            actor: null,
+            occurredAt: $this->clock->now(),
+            comment: null,
+        ));
+    }
+}

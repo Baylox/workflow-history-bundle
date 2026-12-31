@@ -18,6 +18,25 @@ A Symfony bundle that automatically records every `symfony/workflow` transition 
 
 ## Usage
 
+### Recording transitions
+
+Every transition of every workflow is recorded, without any code in the application. Apply it inside a transaction, on a subject that is already flushed:
+
+```php
+$entityManager->wrapInTransaction(function () use ($orderStateMachine, $order): void {
+    $orderStateMachine->apply($order, 'pay');
+});
+```
+
+The record is written as soon as the transition is completed, and is committed or rolled back with the changes of the application.
+
+- Without an open transaction, `apply()` throws a `MissingTransactionException`.
+- A transition is recorded when its `completed` event is dispatched, before the other listeners of this event. A transition applied by a listener of an earlier event, such as `entered`, is therefore recorded before the one that triggered it.
+- The subject must be a Doctrine entity with a single identifier: an integer, a string or a `Stringable` object, such as a UUID. Store it on the same connection as the history: otherwise, they are not committed together.
+- When the recording fails, the subject already holds its new marking in memory: roll back the transaction and do not flush this subject.
+- On PostgreSQL, the chain is locked from the transition to the end of the transaction, so keep it short: the other transitions wait, then fail with a `ChainLockedException` once the `lock.timeout` of the bundle is reached.
+- A transition applied with `Workflow::DISABLE_COMPLETED_EVENT` in its context is not recorded.
+
 ### Verifying the chain
 
 ```console
