@@ -51,48 +51,20 @@ final class ChainVerifierTest extends TestCase
         self::assertEquals(VerificationResult::intact(5, $chain[4]->getHash()), $result);
     }
 
-    /**
-     * @param list<array{int|null, int}> $expectedReads
-     */
-    #[Test]
-    #[DataProvider('batchedChains')]
-    public function chainIsReadInBatchesUntilOneIsIncomplete(int $length, array $expectedReads): void
-    {
-        $reads = [];
-        $chain = $this->chain($length);
-        $reader = self::reader($chain, $reads);
-        $verifier = new ChainVerifier($reader, [$this->hasher], batchSize: 3);
-
-        $result = $verifier->verify();
-
-        self::assertEquals(VerificationResult::intact($length, [] === $chain ? null : $chain[$length - 1]->getHash()), $result);
-        self::assertSame($expectedReads, $reads);
-    }
-
-    /**
-     * @return iterable<string, array{int, list<array{int|null, int}>}>
-     */
-    public static function batchedChains(): iterable
-    {
-        yield 'chain ends inside a batch' => [6, [[null, 3], [3, 3], [5, 3]]];
-        yield 'chain ends on a full batch' => [5, [[null, 3], [3, 3], [5, 3]]];
-        yield 'empty chain' => [0, [[null, 3]]];
-    }
-
     #[Test]
     public function verificationStopsAtTheFirstFaultWithoutReadingFurther(): void
     {
         $chain = $this->chain(6);
         $chain[1] = self::withHash($chain[1], str_repeat('00', 32));
         $chain[4] = self::withHash($chain[4], str_repeat('00', 32));
-        $reads = [];
-        $verifier = new ChainVerifier(self::reader($chain, $reads), [$this->hasher], batchSize: 2);
+        $read = [];
+        $verifier = new ChainVerifier(self::reader($chain, $read), [$this->hasher]);
 
         $result = $verifier->verify();
 
         self::assertEquals(VerificationResult::broken(1, new ChainFault(2, FaultReason::AlteredRecord)), $result);
         self::assertFalse($result->isIntact());
-        self::assertSame([[null, 2]], $reads);
+        self::assertSame([1, 2], $read);
     }
 
     #[Test]
@@ -154,24 +126,14 @@ final class ChainVerifierTest extends TestCase
     }
 
     #[Test]
-    #[DataProvider('repeatedPositions')]
-    public function repeatedPositionIsReported(int $batchSize): void
+    public function repeatedPositionIsReported(): void
     {
         $chain = $this->chain(3);
         $chain[] = $chain[2];
 
-        $result = (new ChainVerifier(self::reader($chain), [$this->hasher], $batchSize))->verify();
+        $result = (new ChainVerifier(self::reader($chain), [$this->hasher]))->verify();
 
         self::assertEquals(VerificationResult::broken(3, new ChainFault(3, FaultReason::RepeatedPosition)), $result);
-    }
-
-    /**
-     * @return iterable<string, array{int}>
-     */
-    public static function repeatedPositions(): iterable
-    {
-        yield 'in the same batch' => [4];
-        yield 'across two batches' => [3];
     }
 
     #[Test]
@@ -292,7 +254,7 @@ final class ChainVerifierTest extends TestCase
     public function malformedExpectedHashIsRejectedBeforeTheChainIsRead(string $expectedHash): void
     {
         $reader = $this->createMock(ChainReaderInterface::class);
-        $reader->expects(self::never())->method('recordsFrom');
+        $reader->expects(self::never())->method('read');
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('The expected hash must be 64 lowercase hexadecimal characters.');
@@ -311,15 +273,6 @@ final class ChainVerifierTest extends TestCase
         yield 'uppercase' => [str_repeat('A', 64)];
         yield 'not hexadecimal' => [str_repeat('g', 64)];
         yield 'followed by a line break' => [str_repeat('a', 64)."\n"];
-    }
-
-    #[Test]
-    public function batchMustHoldMoreThanTheRecordAlreadyRead(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The batch size must be at least 2, got 1.');
-
-        new ChainVerifier(self::reader([]), [$this->hasher], batchSize: 1);
     }
 
     #[Test]
@@ -348,20 +301,22 @@ final class ChainVerifierTest extends TestCase
     }
 
     /**
-     * @param array<int, HistoryRecord>  $records
-     * @param list<array{int|null, int}> $reads
+     * @param array<int, HistoryRecord> $records
+     * @param list<int>                 $read    the positions handed over so far
      */
-    private static function reader(array $records, array &$reads = [], ?int $unreadablePosition = null): ChainReaderInterface
+    private static function reader(array $records, array &$read = [], ?int $unreadablePosition = null): ChainReaderInterface
     {
-        $reader = self::createStub(ChainReaderInterface::class);
-        $reader->method('recordsFrom')->willReturnCallback(static function (?int $position, int $limit) use ($records, &$reads, $unreadablePosition): \Generator {
-            $reads[] = [$position, $limit];
-            $following = array_filter($records, static fn (HistoryRecord $record): bool => null === $position || $record->getPosition() >= $position);
-            yield from \array_slice($following, 0, $limit);
+        $reading = static function () use ($records, &$read, $unreadablePosition): \Generator {
+            foreach ($records as $record) {
+                $read[] = $record->getPosition();
+                yield $record;
+            }
             if (null !== $unreadablePosition) {
                 throw new UnreadableRecordException($unreadablePosition);
             }
-        });
+        };
+        $reader = self::createStub(ChainReaderInterface::class);
+        $reader->method('read')->willReturnCallback(static fn (\Closure $operation): mixed => $operation($reading()));
 
         return $reader;
     }
