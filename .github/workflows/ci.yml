@@ -81,13 +81,46 @@ jobs:
       - name: Integration tests
         run: vendor/bin/phpunit --testsuite integration
 
+  mysql:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MySQL
+            service: mysql
+            database-url: mysql://app:app@127.0.0.1:3306/app?serverVersion=8.4.0&charset=utf8mb4
+          - name: MariaDB
+            service: mariadb
+            database-url: mysql://app:app@127.0.0.1:3307/app?serverVersion=11.4.0-MariaDB&charset=utf8mb4
+
+    env:
+      DATABASE_URL: ${{ matrix.database-url }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: flex
+
+      - uses: ramsey/composer-install@v4
+
+      - name: Start ${{ matrix.name }}
+        run: docker compose up --detach --wait ${{ matrix.service }}
+
+      - name: Integration tests
+        run: vendor/bin/phpunit --testsuite integration
+
   coverage:
     name: Coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-
-    env:
-      DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app?serverVersion=16&charset=utf8
 
     steps:
       - uses: actions/checkout@v7
@@ -100,18 +133,28 @@ jobs:
 
       - uses: ramsey/composer-install@v4
 
-      - name: Start PostgreSQL
-        run: docker compose up --detach --wait
+      - name: Start PostgreSQL and MySQL
+        run: docker compose up --detach --wait database mysql
 
-      - name: Tests with coverage
-        run: vendor/bin/phpunit --coverage-text --coverage-clover coverage.xml
+      - name: Tests with coverage on PostgreSQL
+        run: vendor/bin/phpunit --coverage-php postgresql.cov
+        env:
+          DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app?serverVersion=16&charset=utf8
+
+      - name: Integration tests with coverage on MySQL
+        run: vendor/bin/phpunit --testsuite integration --coverage-php mysql.cov
+        env:
+          DATABASE_URL: mysql://app:app@127.0.0.1:3306/app?serverVersion=8.4.0&charset=utf8mb4
 
       - name: Minimum line coverage
         run: |
           php -r '
+            require "vendor/autoload.php";
             $minimum = 95;
-            $metrics = simplexml_load_file("coverage.xml")->project->metrics;
-            $coverage = 100 * (int) $metrics["coveredstatements"] / (int) $metrics["statements"];
+            $databases = require "postgresql.cov";
+            $databases->merge(require "mysql.cov");
+            $report = $databases->getReport();
+            $coverage = 100 * $report->numberOfExecutedLines() / $report->numberOfExecutableLines();
             printf("Line coverage: %.2f%% (minimum: %d%%)\n", $coverage, $minimum);
             exit($coverage >= $minimum ? 0 : 1);
           '

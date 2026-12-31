@@ -107,12 +107,12 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
             return $connection->transactional(fn (): mixed => $this->readThroughCursor($connection, $operation));
         }
 
-        $rows = $connection->executeQuery($this->wholeTableQuery());
-        try {
-            return $operation($this->hydrateAll($rows->iterateAssociative()));
-        } finally {
-            $rows->free();
+        $pdo = $connection->getNativeConnection();
+        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform && $pdo instanceof \PDO) {
+            return self::withoutBuffer($pdo, fn (): mixed => $this->readThroughResult($connection, $operation));
         }
+
+        return $this->readThroughResult($connection, $operation);
     }
 
     private function lockFirstRecord(Connection $connection): void
@@ -151,6 +151,43 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
         $connection->executeStatement('CLOSE '.self::CURSOR);
 
         return $result;
+    }
+
+    /**
+     * @template T
+     *
+     * @param \Closure(iterable<HistoryRecord>): T $operation
+     *
+     * @return T
+     */
+    private function readThroughResult(Connection $connection, \Closure $operation): mixed
+    {
+        $rows = $connection->executeQuery($this->wholeTableQuery());
+        try {
+            return $operation($this->hydrateAll($rows->iterateAssociative()));
+        } finally {
+            $rows->free();
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param \Closure(): T $reading
+     *
+     * @return T
+     */
+    private static function withoutBuffer(\PDO $pdo, \Closure $reading): mixed
+    {
+        /** @var int $attribute */
+        $attribute = \constant(\PHP_VERSION_ID >= 80400 ? 'Pdo\Mysql::ATTR_USE_BUFFERED_QUERY' : 'PDO::MYSQL_ATTR_USE_BUFFERED_QUERY');
+        $buffered = $pdo->getAttribute($attribute);
+        $pdo->setAttribute($attribute, false);
+        try {
+            return $reading();
+        } finally {
+            $pdo->setAttribute($attribute, $buffered);
+        }
     }
 
     private static function leaveSerializableIsolation(Connection $connection): void

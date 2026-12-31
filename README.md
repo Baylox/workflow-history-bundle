@@ -10,7 +10,7 @@ A Symfony bundle that automatically records every `symfony/workflow` transition 
 - PHP >= 8.2
 - Symfony 7.4 or 8.x
 - Doctrine ORM 3
-- PostgreSQL or SQLite. Other databases are not supported yet: the chain is not locked while a transition is recorded, and a verification can load the whole table into memory.
+- PostgreSQL, MySQL, MariaDB or SQLite. The CI runs on PostgreSQL 16, MySQL 8.4 and MariaDB 11.4. On another database, the chain is not locked while a transition is recorded.
 
 ## Installation
 
@@ -43,6 +43,8 @@ The bundle only reads the table and inserts into it. Give the account of the app
 REVOKE ALL ON baylox_workflow_history FROM app;
 GRANT SELECT, INSERT ON baylox_workflow_history TO app;
 ```
+
+On MySQL, the account also needs `LOCK TABLES` on the database, because MySQL requires it to lock a record that the account cannot change. Do not grant `UPDATE` or `DELETE` on the whole database: they would apply to this table too.
 
 This only protects the table if the account can neither give itself the other rights nor drop the table: it must not own the table or its schema, belong to the role that owns them, or be a superuser. Let another role run the migrations.
 
@@ -94,7 +96,7 @@ The record is written as soon as the transition is completed, and is committed o
 - A transition is recorded when its `completed` event is dispatched, before the other listeners of this event. A transition applied by a listener of an earlier event, such as `entered`, is therefore recorded before the one that triggered it.
 - The subject must be a Doctrine entity with a single identifier: an integer, a string or a `Stringable` object, such as a UUID. Store it on the same connection as the history: otherwise, they are not committed together.
 - When the recording fails, the subject already holds its new marking in memory: roll back the transaction and do not flush this subject.
-- On PostgreSQL, the chain is locked from the transition to the end of the transaction, so keep it short: the other transitions wait, then fail with a `ChainLockedException` once the `lock.timeout` of the bundle is reached.
+- The chain is locked from the transition to the end of the transaction, so keep it short: the other transitions wait, then fail. On PostgreSQL, they fail with a `ChainLockedException` once the `lock.timeout` of the bundle is reached; for the other databases, see [Limits](#limits).
 - The container refuses a workflow whose `events_to_dispatch` option disables the `workflow.completed` event. A workflow declared outside of the workflow configuration of Symfony is not checked: it must receive the event dispatcher of the application and dispatch this event. A transition applied with `Workflow::DISABLE_COMPLETED_EVENT` in its context is not refused, but not recorded either.
 
 ### Actor
@@ -153,6 +155,15 @@ On PostgreSQL:
 - A waiting writer sends one query per attempt: about 500 with the default values. A larger `retry_delay` sends fewer, but notices later that the chain is free. An `idle_in_transaction_session_timeout` shorter than `retry_delay` closes the connection during the wait.
 - The wait follows the clock of `symfony/clock`: when a test freezes it with a `MockClock`, the attempts follow one another without any pause.
 
+### On MySQL and MariaDB
+
+- Keep the strict SQL mode, which is the default. Without it, the server shortens a value that is too long instead of refusing it: the record no longer matches its hash, and the verification reports it as altered.
+- The other transitions wait up to the `innodb_lock_wait_timeout` of the server, 50 seconds by default, then fail with a `LockWaitTimeoutException` of Doctrine DBAL. When two transactions wait for each other, the server cancels one of them, which fails with a `DeadlockException`. Replay the whole transaction.
+- A deadlock also cancels the savepoints. When the application nests transactions, the rollback of the inner one fails, hides the `DeadlockException` and leaves Doctrine DBAL in a transaction that no longer exists: close the connection before replaying.
+- Since MariaDB 11.6.2, under `REPEATABLE READ`, the default isolation level, a transition also fails when its transaction had already read the database before another one was recorded. Apply the transition first, or use `READ COMMITTED`.
+- Writers lock the first record of the chain. While the table is empty, two transitions recorded at the same time can conflict, and one of them fails.
+- With another driver than PDO, a verification loads the whole table into memory.
+
 ### On SQLite
 
 One transaction writes at a time: the others wait before they read the end of the chain. A transition fails with a `LockWaitTimeoutException` of Doctrine DBAL once the busy timeout of its connection is reached, or at once when its transaction had already read the database before another one wrote to it. To avoid the latter, apply the transition first; otherwise, replay the whole transaction.
@@ -167,15 +178,21 @@ $ composer cs        # PHP-CS-Fixer, @Symfony rules
 $ composer coverage  # PHPUnit with line coverage
 ```
 
-`composer coverage` needs Xdebug or PCOV. The CI requires 95 % of line coverage and measures it on PostgreSQL, because the tests of the lock are skipped on SQLite.
+`composer coverage` needs Xdebug or PCOV. The CI requires 95 % of line coverage and measures it on PostgreSQL and MySQL together, because the tests of the lock are skipped on SQLite.
 
 The tests drop and create the tables of the database they use. When `DATABASE_URL` is already set in your shell, they use that database instead of SQLite: unset it, or point it to a database that holds nothing else.
 
-To run the integration tests on PostgreSQL:
+To run the integration tests on PostgreSQL, MySQL or MariaDB:
 
 ```console
 $ docker compose up --detach --wait
 $ DATABASE_URL="postgresql://app:app@127.0.0.1:5432/app?serverVersion=16&charset=utf8" vendor/bin/phpunit --testsuite integration
+
+$ docker compose up --detach --wait mysql
+$ DATABASE_URL="mysql://app:app@127.0.0.1:3306/app?serverVersion=8.4.0&charset=utf8mb4" vendor/bin/phpunit --testsuite integration
+
+$ docker compose up --detach --wait mariadb
+$ DATABASE_URL="mysql://app:app@127.0.0.1:3307/app?serverVersion=11.4.0-MariaDB&charset=utf8mb4" vendor/bin/phpunit --testsuite integration
 ```
 
 ## License
