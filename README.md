@@ -95,9 +95,9 @@ The record is written as soon as the transition is completed, and is committed o
 - Without an open transaction, `apply()` throws a `MissingTransactionException`.
 - A transition is recorded when its `completed` event is dispatched, before the other listeners of this event. A transition applied by a listener of an earlier event, such as `entered`, is therefore recorded before the one that triggered it.
 - The subject must be a Doctrine entity with a single identifier: an integer, a string or a `Stringable` object, such as a UUID. Store it on the same connection as the history: otherwise, they are not committed together.
-- When the recording fails, the subject already holds its new marking in memory: roll back the transaction and do not flush this subject.
+- When the recording fails, or when a transition is refused in the `entered` event, the subject already holds its new marking in memory: roll back the transaction and do not flush this subject.
 - The chain is locked from the transition to the end of the transaction, so keep it short: the other transitions wait, then fail with a `ChainLockedException` once the `lock.timeout` of the bundle is reached. Replay the whole transaction. SQLite has its own rules, see [Limits](#limits).
-- The container refuses a workflow whose `events_to_dispatch` option disables the `workflow.completed` event. A workflow declared outside of the workflow configuration of Symfony is not checked: it must receive the event dispatcher of the application and dispatch this event. A transition applied with `Workflow::DISABLE_COMPLETED_EVENT` in its context is not refused, but not recorded either.
+- The container refuses a workflow whose `events_to_dispatch` option disables the `workflow.completed` event. A workflow declared outside of the workflow configuration of Symfony is not checked: it must receive the event dispatcher of the application and dispatch this event. A transition applied with `Workflow::DISABLE_COMPLETED_EVENT` in its context is refused with an `InvalidArgumentException`. The bundle reads this context in the `leave`, `transition`, `enter` and `entered` events: when none of them is dispatched, or when a listener of the last one keeps the bundle from reading the final context, the transition is neither refused nor recorded.
 
 ### Actor
 
