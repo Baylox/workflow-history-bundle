@@ -38,6 +38,8 @@ $records = $entityManager->getRepository(HistoryRecord::class)->findBy(
 - `occurredAt` is stored as a Unix timestamp: compare it with an integer.
 - `from` and `to` are stored as JSON lists: `findBy(['to' => 'paid'])` finds nothing. Filter by `transitionName` instead.
 - The table has an index on `subjectClass` and `subjectId`: give both. The actor, the date and the other recorded values have none.
+- The history keeps the class name of the time of the transition. After renaming an entity class, query both names: `'subjectClass' => [Order::class, 'App\Entity\OldOrder']`. Do not update the records: it would break the chain.
+- On MySQL and MariaDB, the default collations ignore case and accents: a query for the subject `aB1` also returns the records of `ab1`. If your identifiers can differ only in this way, compare `subjectId` again in PHP.
 
 ## Displaying it
 

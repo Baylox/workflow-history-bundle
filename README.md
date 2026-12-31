@@ -92,6 +92,10 @@ Does your application already use workflows? Read [Adding the bundle to an exist
 - [Configuration](docs/configuration.md): the key and the options
 - [Databases](docs/databases.md): rights of the account, concurrency, limits of each database
 
+## Versions
+
+Until version 1.0, a minor version can change the classes and the configuration. Code marked `@internal` can change in any version. A new version still verifies, with the same key, the chains signed by the earlier versions.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

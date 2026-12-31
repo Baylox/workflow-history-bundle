@@ -24,6 +24,7 @@ The bundle reads the key from the `WORKFLOW_HISTORY_SECRET` environment variable
 $ APP_RUNTIME_ENV=prod php bin/console secrets:set WORKFLOW_HISTORY_SECRET --random=64
 ```
 
+- After the first secret of the project, clear the production cache with `APP_ENV=prod php bin/console cache:clear`: otherwise, Symfony 8.2 reports that the variable is not found.
 - An environment variable wins over a secret: do not also define `WORKFLOW_HISTORY_SECRET` in the environment or in a `.env.local` file of the production server.
 - The server needs `config/secrets/prod/prod.decrypt.private.php` to read the secret. This file is not committed: copy it to the server. Without it, the key is reported as shorter than 32 bytes.
 
