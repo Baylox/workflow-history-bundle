@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle;
 
 use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
+use Baylox\WorkflowHistoryBundle\DependencyInjection\Compiler\RequireCompletedEventPass;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Doctrine\Bundle\DoctrineBundle\DependencyInjection\Compiler\DoctrineOrmMappingsPass;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
@@ -61,5 +62,6 @@ final class BayloxWorkflowHistoryBundle extends AbstractBundle
         $container->addCompilerPass(DoctrineOrmMappingsPass::createXmlMappingDriver([
             $this->getPath().'/config/doctrine' => 'Baylox\WorkflowHistoryBundle\Entity',
         ]));
+        $container->addCompilerPass(new RequireCompletedEventPass());
     }
 }

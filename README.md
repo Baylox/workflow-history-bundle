@@ -95,7 +95,7 @@ The record is written as soon as the transition is completed, and is committed o
 - The subject must be a Doctrine entity with a single identifier: an integer, a string or a `Stringable` object, such as a UUID. Store it on the same connection as the history: otherwise, they are not committed together.
 - When the recording fails, the subject already holds its new marking in memory: roll back the transaction and do not flush this subject.
 - On PostgreSQL, the chain is locked from the transition to the end of the transaction, so keep it short: the other transitions wait, then fail with a `ChainLockedException` once the `lock.timeout` of the bundle is reached.
-- A transition applied with `Workflow::DISABLE_COMPLETED_EVENT` in its context is not recorded.
+- The container refuses a workflow whose `events_to_dispatch` option disables the `workflow.completed` event. A workflow declared outside of the workflow configuration of Symfony is not checked: it must receive the event dispatcher of the application and dispatch this event. A transition applied with `Workflow::DISABLE_COMPLETED_EVENT` in its context is not refused, but not recorded either.
 
 ### Actor
 
