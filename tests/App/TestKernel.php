@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Baylox\WorkflowHistoryBundle\Tests\App;
 
 use Baylox\WorkflowHistoryBundle\BayloxWorkflowHistoryBundle;
+use Baylox\WorkflowHistoryBundle\Tests\App\Entity\GeneratedIdSubject;
+use Baylox\WorkflowHistoryBundle\Tests\App\EventListener\PayOnceSubmittedListener;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Kernel;
+
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 final class TestKernel extends Kernel
 {
@@ -42,7 +46,20 @@ final class TestKernel extends Kernel
         $container->parameters()
             ->set('env(DATABASE_URL)', 'sqlite:///:memory:')
             ->set('env(WORKFLOW_HISTORY_TEST_SECRET)', 'jetwmHAYB2vcM5jRS1oAOwJwIxqRz0eSAgLp7ukNIt0=');
-        $container->extension('framework', ['test' => true]);
+        $container->extension('framework', [
+            'test' => true,
+            'workflows' => ['order' => [
+                'type' => 'state_machine',
+                'marking_store' => ['type' => 'method', 'property' => 'marking'],
+                'supports' => [GeneratedIdSubject::class],
+                'initial_marking' => 'cart',
+                'places' => ['cart', 'review', 'paid'],
+                'transitions' => [
+                    'submit' => ['from' => 'cart', 'to' => 'review'],
+                    'pay' => ['from' => 'review', 'to' => 'paid'],
+                ],
+            ]],
+        ]);
         $container->extension('doctrine', [
             'dbal' => ['url' => '%env(DATABASE_URL)%'],
             'orm' => ['mappings' => [
@@ -52,6 +69,10 @@ final class TestKernel extends Kernel
         $container->extension('baylox_workflow_history', ['secret' => '%env(WORKFLOW_HISTORY_TEST_SECRET)%']);
         $container->services()->alias('test.baylox_workflow_history.chain_appender', 'baylox_workflow_history.chain_appender')->public();
         $container->services()->alias('test.baylox_workflow_history.subject_identifier', 'baylox_workflow_history.subject_identifier')->public();
+        $container->services()->alias('test.state_machine.order', 'state_machine.order')->public();
+        $container->services()->set(PayOnceSubmittedListener::class)
+            ->args([service('state_machine.order')])
+            ->tag('kernel.event_listener', ['event' => 'workflow.completed', 'priority' => 100]);
     }
 
     private function getVarDir(): string

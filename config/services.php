@@ -7,6 +7,7 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 use Baylox\WorkflowHistoryBundle\Chain\ChainAppender;
 use Baylox\WorkflowHistoryBundle\Chain\ChainLock;
 use Baylox\WorkflowHistoryBundle\Command\VerifyChainCommand;
+use Baylox\WorkflowHistoryBundle\EventListener\RecordTransitionListener;
 use Baylox\WorkflowHistoryBundle\Hashing\HmacSha256RecordHasher;
 use Baylox\WorkflowHistoryBundle\Repository\HistoryRecordRepository;
 use Baylox\WorkflowHistoryBundle\Subject\SubjectIdentifier;
@@ -57,5 +58,14 @@ return static function (ContainerConfigurator $container): void {
         ->set('baylox_workflow_history.subject_identifier', SubjectIdentifier::class)
             ->args([
                 service('doctrine'),
-            ]);
+            ])
+
+        ->set('baylox_workflow_history.listener.record_transition', RecordTransitionListener::class)
+            ->args([
+                service('baylox_workflow_history.repository'),
+                service('baylox_workflow_history.subject_identifier'),
+                service('baylox_workflow_history.clock'),
+                service('baylox_workflow_history.chain_appender'),
+            ])
+            ->tag('kernel.event_listener', ['event' => 'workflow.completed', 'priority' => \PHP_INT_MAX]);
 };

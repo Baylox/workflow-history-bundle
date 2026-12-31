@@ -18,7 +18,7 @@ use Doctrine\Persistence\ManagerRegistry;
 /**
  * @extends ServiceEntityRepository<HistoryRecord>
  */
-final class HistoryRecordRepository extends ServiceEntityRepository implements HistoryRecordRepositoryInterface, ChainLockStoreInterface, ChainReaderInterface
+final class HistoryRecordRepository extends ServiceEntityRepository implements HistoryRecordRepositoryInterface, ChainLockStoreInterface, ChainReaderInterface, TransactionStateInterface
 {
     private const CURSOR = 'baylox_workflow_history_chain';
     private const FETCH_SIZE = 1000;
@@ -66,6 +66,11 @@ final class HistoryRecordRepository extends ServiceEntityRepository implements H
     public function transactional(\Closure $operation): mixed
     {
         return $this->getEntityManager()->getConnection()->transactional(static fn () => $operation());
+    }
+
+    public function isTransactionActive(): bool
+    {
+        return $this->getEntityManager()->getConnection()->isTransactionActive();
     }
 
     public function tryLockChain(): bool
